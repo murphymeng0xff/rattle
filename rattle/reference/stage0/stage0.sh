@@ -10,32 +10,36 @@
 # A run goes on from where the last one with the same WORK stopped.
 
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true
 
-if [ "${1:-}" != --unproved ]; then
-  echo "error: no contract is proved of the MIR, so the first argument has to be --unproved" >&2
-  exit 2
-fi
-shift
+# GNU realpath permits a missing final component (the first build's output).
+portable_realpath() {
+  if realpath --version >/dev/null 2>&1; then
+    realpath -- "$1"
+  else
+    python3 -c 'from pathlib import Path
+import sys
+p = Path(sys.argv[1]).resolve()
+if not p.parent.is_dir() or p.is_symlink(): raise SystemExit("realpath: invalid path: " + str(p))
+print(p)' "$1"
+  fi
+}
 
-here=$(dirname "$(realpath "$0")") manifest=$(realpath "$1") output=$(realpath "$2")
-rm -f "$output"
-for list in ${SKIPPED:-} ${UNCOMPILED:-}; do [ -f "$list" ] || { echo "error: there is no file $list" >&2; exit 2; }; done
-"$here/../mounts/generate.sh" --check
-"$here/../../bootstrap/mounts/generate.sh"
-mkdir -p "${WORK:=$(mktemp -d)}/src" && cd "$WORK"
+# Keep the module path of a symlink, but require an existing source file.
+portable_piece_realpath() {
+  local path
+  if realpath -e --no-symlinks / >/dev/null 2>&1; then
+    path=$(realpath -e --no-symlinks -- "$1") || return
+  else
+    path=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$1") || return
+  fi
+  [ -f "$path" ] || { echo "error: no source file $path" >&2; return 1; }
+  printf '%s\n' "$path"
+}
 
-sed "s|: \"\\([.m]\\)|: \"$here/../\\1|; s|\"RattleReference\"|\"Build\"|
-  s|\"mounts\": {|& \"RattleReference\": \"$here/..\", \"RattleStage0\": \"$here\",\
- \"RattleMini\": \"$here/../../bootstrap/backend\", \"RattleMiniProof\": \"$here/../../bootstrap/proof\",\
- $(for it in link linux object; do printf '"Rattle.%s": "%s",' $it "$here/../../build/mounts/$it"; done)|" "$here/../antt-project.json" > antt-project.json
-touch src/Lib.antt
-export imports=$here/imports
-source "$here/../../bootstrap/modules.sh"
-
-# The backend's proof comes first, so that a broken one doesn't wait for the front end.
-"$ANTT" check --step-limit 400000000000 --memory-limit 256GiB "$here/../../bootstrap/proof/src/Theorem.antt" > proof.log 2>&1 ||
-  { cat proof.log >&2; exit 1; }
+portable_rt_files() {
+  (cd -P -- "$1" && find . -name '*.rt' -print) | sed 's|^\./||' | sort
+}
 
 # Writes "104 ∷ 105 ∷" as 'text "hi" ++', which antt checks and loads several times faster.
 with_strings() {
@@ -65,15 +69,20 @@ step() {
     if [[ $2 =~ ^(Parsed|Part|Named)$ ]]; then with_strings; else cat; fi | define "$1" "$2"
 }
 
-bytes() { echo "joined [ $(od -An -v -tu1 -w64 | sed -E 's/ +/, /g; s/^,(.*)/[\1 ],/') ]"; }
+bytes() {
+  local width= data
+  if od -An -v -tu1 -w64 /dev/null >/dev/null 2>&1; then width=-w64; fi
+  data=$(od -An -v -tu1 $width | sed -E 's/ +$//; s/ +/, /g; s/^,(.*)/[\1 ],/') || return
+  printf 'joined [ %s ]\n' "$data"
+}
 
 texts() { for word; do printf 'text "%s" ∷ ' "$word"; done; echo '[]'; }
 
 # pieces NAME ROOT: lists a crate's files, each with its module's path. A huge line is cut between constants.
 pieces() {
-  local root file count=0
-  root=$(cd "$(dirname "$manifest")" && realpath -e --no-symlinks "$2")
-  find "${root%/*}" -name '*.rt' -printf '%P\n' | sort | while read -r file; do
+  local root file module count=0
+  root=$(cd "$(dirname "$manifest")" && portable_piece_realpath "$2") || return
+  portable_rt_files "${root%/*}/" | while IFS= read -r file; do
     [ "$file" = "${root##*/}" ] && module= || module=${file%.rt}
     awk -v stem="pieces/$1.$((count += 1))." -v module="${module//\// }" '
       function start() { close(out); out = stem (++n); printf "" > out; print out, module }
@@ -85,9 +94,50 @@ pieces() {
           $0 = substr($0, at + 2)
         }
         print > out
-      }' "${root%/*}/$file"
+      }' "${root%/*}/$file" || return
   done
 }
+
+parse() {
+  local sources piece module data
+  sources=$(while read -r piece module; do
+    data=$(bytes < "$piece") || exit 1
+    printf '(%s, %s),\n' "$(texts $module)" "$data"
+  done < "$1.list") || return
+  echo "parse_pieces [ $sources ]" | step "$1" Parsed
+  "$ANTT" check --step-limit 400000000000 "src/$1.antt" > "$1.log" 2>&1 || { cat "$1.log" >&2; exit 255; }
+}
+export -f with_strings step bytes texts parse
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+
+if [ "${1:-}" != --unproved ]; then
+  echo "error: no contract is proved of the MIR, so the first argument has to be --unproved" >&2
+  exit 2
+fi
+shift
+script=$(portable_realpath "$0")
+here=$(dirname "$script")
+manifest=$(portable_realpath "$1")
+[ -f "$manifest" ] || { echo "error: no manifest $manifest" >&2; exit 2; }
+output=$(portable_realpath "$2")
+rm -f "$output"
+for list in ${SKIPPED:-} ${UNCOMPILED:-}; do [ -f "$list" ] || { echo "error: there is no file $list" >&2; exit 2; }; done
+"$here/../mounts/generate.sh" --check
+"$here/../../bootstrap/mounts/generate.sh"
+mkdir -p "${WORK:=$(mktemp -d)}/src" && cd "$WORK"
+
+sed "s|: \"\\([.m]\\)|: \"$here/../\\1|; s|\"RattleReference\"|\"Build\"|
+  s|\"mounts\": {|& \"RattleReference\": \"$here/..\", \"RattleStage0\": \"$here\",\
+ \"RattleMini\": \"$here/../../bootstrap/backend\", \"RattleMiniProof\": \"$here/../../bootstrap/proof\",\
+ $(for it in link linux object; do printf '"Rattle.%s": "%s",' $it "$here/../../build/mounts/$it"; done)|" "$here/../antt-project.json" > antt-project.json
+touch src/Lib.antt
+export imports=$here/imports
+source "$here/../../bootstrap/modules.sh"
+
+# The backend's proof comes first, so that a broken one doesn't wait for the front end.
+"$ANTT" check --step-limit 400000000000 --memory-limit 256GiB "$here/../../bootstrap/proof/src/Theorem.antt" > proof.log 2>&1 ||
+  { cat proof.log >&2; exit 1; }
 
 # Syntax, in batches of a crate's files.
 mkdir -p pieces
@@ -101,13 +151,6 @@ while read -r name root _ || [ "$name" ]; do
   done
 done < "$manifest"
 
-parse() {
-  local sources
-  sources=$(while read -r piece module; do echo "($(texts $module), $(bytes < "$piece")),"; done < "$1.list")
-  echo "parse_pieces [ $sources ]" | step "$1" Parsed
-  "$ANTT" check --step-limit 400000000000 "src/$1.antt" > "$1.log" 2>&1 || { cat "$1.log" >&2; exit 255; }
-}
-export -f with_strings step bytes texts parse
 echo "syntax: $(ls Syntax*.list | wc -l) batches" >&2
 ls Syntax*.list | sed 's/\.list$//' | each parse
 
