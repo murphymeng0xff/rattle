@@ -1,0 +1,51 @@
+diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src/Scalar.antt
+--- a/rattle/bootstrap/apple/src/Scalar.antt
++++ b/rattle/bootstrap/apple/src/Scalar.antt
+@@ -1206,3 +1206,5 @@
+   live_stmt (Statement.call dest _ args) next _ =
+       λ t. any (λ op. reads_operand op t) args || (not (eqb t dest) && next t)
++  -- Conservatively keep incoming values through the private store.
++  live_stmt (Statement.with_storage _ _ _) _ _ = λ _. true
+   live_stmt (return source) _ _ = reads_operand source
+@@ -1560,3 +1562,14 @@
+     choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
++
++  abbrev byte_local : Local → Bool
++  byte_local id = elim (get_elem? types id) [ some (int u8) ↦ true | _ ↦ false ]
++
++  -- Only a direct call consuming the loaded byte may follow the pair. In
++  -- particular the pointer cannot occur in an argument or a generic term.
++  abbrev private_tail : Local → Body → Bool
++  private_tail _ skip = true
++  private_tail loaded (Statement.call dest (function _ []) [ copy arg ] ⨾ skip) =
++      eqb loaded arg && byte_local dest
++  private_tail _ _ = false
+
+   abbrev mutual
+@@ -1589,3 +1602,18 @@
+
++    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
++    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
++      _ ← only_if (byte_local id && ltb bits 256) tt
++      after ← assign_local state id (operand (constant (int u8) bits))
++      storage ptr rest live leave_live next leave after
++    storage ptr (Statement.store (deref (copy p) (int u8)) (copy src) ⨾
++        assign dest (Rvalue.load (deref (copy q) (int u8))) ⨾ rest) live leave_live next leave = λ state. do
++      _ ← only_if (eqb ptr p && eqb ptr q && byte_local src && byte_local dest && private_tail dest rest) tt
++      value ← state.locals src
++      _ ← elim value [ register (k_int u8) _ ↦ some tt | _ ↦ none ]
++      -- No instruction can observe the slot between this store and load.
++      let after = record state { locals = update state.locals dest value }
++      lower rest live leave_live next leave (reclaim (live_body rest live leave_live) after)
++    storage _ _ _ _ _ _ = λ _. none
++
+     step :
+         Statement
+@@ -1597,2 +1625,7 @@
+           (elim [ zero ↦ next | suc depth ↦ leave depth ])
++    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
++      _ ← only_if (not state.in_loop && not (live ptr)) tt
++      _ ← elim (get_elem? types ptr) [ some Ty.non_null ↦ some tt | _ ↦ none ]
++      _ ← elim (state.locals ptr) [ none ↦ some tt | _ ↦ none ]
++      storage ptr body live live_leave next leave state
+     step (Statement.loop body) _ live_leave _ leave = λ state. do

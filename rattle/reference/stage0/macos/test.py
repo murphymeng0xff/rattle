@@ -103,7 +103,7 @@ def byte_list(data):
     return '[ ' + ', '.join(map(str, data)) + ' ]'
 
 
-def forward_call_slots(entry, definitions):
+def check_call(entry, definitions):
     # The pinned frontend emits identity first and uses fixed local slots.
     pair = re.fullmatch(r'of_code (\d+) record (.+?) ∷ of_code ' + entry + r' record (.+) ∷ \[\]',
                         definitions)
@@ -113,8 +113,7 @@ def forward_call_slots(entry, definitions):
     require('parameters = Mir.int Mir.u8 ∷ []; result = Mir.int Mir.u8;' in helper and
             'parameters = []; result = Mir.int Mir.u8;' in main, 'wrong signatures; see Mir.out')
 
-    # Match the entire lifetime of each private slot. Keep the constant, call
-    # and result assignments intact; only forward the adjacent store/load.
+    # Check the entire lifetime of each private slot in the raw translation.
     place = 'Mir.deref (Mir.copy 2) (Mir.int Mir.u8)'
     literal = 'Mir.assign 1 (Mir.operand (Mir.constant (Mir.int Mir.u8) 37))'
     call = f'Mir.call 4 (Mir.function {target} []) (Mir.copy 3 ∷ [])'
@@ -128,9 +127,6 @@ def forward_call_slots(entry, definitions):
         ret = f'Mir.return (Mir.copy {dest})'
         block = f'Mir.block ({sequence(slot, assign)})'
         require(body.endswith('body = ' + sequence(block, ret) + '}'), 'unexpected body; see Mir.out')
-        copy = f'Mir.assign 3 (Mir.operand (Mir.copy {src}))'
-        definitions = definitions.replace(block, f'Mir.block ({sequence(before, copy, after, assign)})', 1)
-    return definitions
 
 
 def sequence(*statements):
@@ -187,13 +183,24 @@ value = (main_id seen, translate_batch seen app.count seen.count)
     result = re.fullmatch(r'\(' + entry + r', record \{failures = \[\]; skipped = \[\]; definitions = (.+)\}\)', mir)
     require(result, 'translation failed; see Mir.out')
     definitions = result[1]
-    if case != 'call':
+    if case == 'call':
+        check_call(entry, definitions)
+    elif case in ('0', '42'):
         require(definitions.startswith('of_code ' + entry + ' record ') and
                 definitions.count('of_code ') == 1 and definitions.endswith(' ∷ []'), 'unexpected MIR')
+    else:
+        main = definitions.partition('of_code ' + entry + ' record ')[2]
+        require('Mir.with_storage' in main, 'missing negative storage case; see Mir.out')
+        if case == 'escape':
+            require('Mir.address_of (Mir.deref' in main and 'Mir.call ' in main,
+                    'expected address taking and a call; see Mir.out')
+        elif case == 'overwrite':
+            stores = re.findall(r'Mir.store \(Mir.deref \(Mir.copy (\d+)\) \(Mir.int Mir.u8\)\)', main)
+            require(len(set(stores)) < len(stores), 'expected repeated u8 store; see Mir.out')
     return entry, definitions
 
 
-def render(apple, nf, entry, definitions, case):
+def render(apple, nf, entry, definitions, reject):
     lib = apple / 'src/Lib.antt'
     lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Probe\n', 1))
     body = f'''
@@ -209,25 +216,14 @@ from RattleApple use render_main
 abbrev mir : ℕ × List Definition
 mir = ({entry}, {definitions})
 
-'''
-    if case == 'call':
-        forwarded = forward_call_slots(entry, definitions)
-        body += f'''
-abbrev forwarded : ℕ × List Definition
-forwarded = ({entry}, {forwarded})
-
-value : Option (String × String) × Option (String × String)
-value = (render_main mac mir, render_main mac forwarded)
-'''
-        pattern = r'\(std\.Option\.none, std\.Option\.some \((.*)\)\)'
-    else:
-        body += '''
 value : Option (String × String)
 value = render_main mac mir
 '''
-        pattern = r'std\.Option\.some \((.*)\)'
     rendered = nf('Probe', apple, body)
-    match = re.fullmatch(pattern, rendered)
+    if reject:
+        require(rendered == 'std.Option.none', 'expected rejection; see Probe.out')
+        return None
+    match = re.fullmatch(r'std\.Option\.some \((.*)\)', rendered)
     require(match, 'unexpected render_main result; see Probe.out')
     assembly, _ = json.loads('[' + match[1] + ']')
     return assembly
@@ -276,6 +272,8 @@ def main():
         ('call', 'fn identity(x: u8) -> u8 { x }\nfn main() -> u8 { identity(37) }\n', 37),
         ('0', 'fn main() -> u8 { 0 }\n', 0),
         ('42', 'fn main() -> u8 { 42 }\n', 42),
+        ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
+        ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
     ):
         directory = output / case
         directory.mkdir()
@@ -295,8 +293,13 @@ def main():
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, case)
-        link_and_run(directory, assembly, expected)
+        run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
+            str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, expected is None)
+        if expected is not None:
+            link_and_run(directory, assembly, expected)
+        else:
+            print(case, 'rejected', flush=True)
 
 
 if __name__ == '__main__':
