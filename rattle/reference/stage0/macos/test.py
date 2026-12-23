@@ -1,4 +1,4 @@
-"""Exercise two stage0 constant returns on an Apple Silicon MacBook."""
+"""Exercise stage0 constant returns and a u8 call on an Apple Silicon MacBook."""
 
 import argparse
 import json
@@ -103,7 +103,45 @@ def byte_list(data):
     return '[ ' + ', '.join(map(str, data)) + ' ]'
 
 
-def translate(front, nf, source):
+def forward_call_slots(entry, definitions):
+    # The pinned frontend emits identity first and uses fixed local slots.
+    pair = re.fullmatch(r'of_code (\d+) record (.+?) ∷ of_code ' + entry + r' record (.+) ∷ \[\]',
+                        definitions)
+    require(pair and definitions.count('of_code ') == 2 and pair[1] != entry,
+            'expected identity and main definitions; see Mir.out')
+    target, helper, main = pair.groups()
+    require('parameters = Mir.int Mir.u8 ∷ []; result = Mir.int Mir.u8;' in helper and
+            'parameters = []; result = Mir.int Mir.u8;' in main, 'wrong signatures; see Mir.out')
+
+    # Match the entire lifetime of each private slot. Keep the constant, call
+    # and result assignments intact; only forward the adjacent store/load.
+    place = 'Mir.deref (Mir.copy 2) (Mir.int Mir.u8)'
+    literal = 'Mir.assign 1 (Mir.operand (Mir.constant (Mir.int Mir.u8) 37))'
+    call = f'Mir.call 4 (Mir.function {target} []) (Mir.copy 3 ∷ [])'
+    for body, src, before, after, dest, result in (
+        (helper, 0, '', '', 1, 3), (main, 1, literal, call, 0, 4),
+    ):
+        store = f'Mir.store ({place}) (Mir.copy {src})'
+        load = f'Mir.assign 3 (Mir.load ({place}))'
+        slot = f'Mir.with_storage 2 (Mir.int Mir.u8) ({sequence(before, store, load, after)})'
+        assign = f'Mir.assign {dest} (Mir.operand (Mir.copy {result}))'
+        ret = f'Mir.return (Mir.copy {dest})'
+        block = f'Mir.block ({sequence(slot, assign)})'
+        require(body.endswith('body = ' + sequence(block, ret) + '}'), 'unexpected body; see Mir.out')
+        copy = f'Mir.assign 3 (Mir.operand (Mir.copy {src}))'
+        definitions = definitions.replace(block, f'Mir.block ({sequence(before, copy, after, assign)})', 1)
+    return definitions
+
+
+def sequence(*statements):
+    result = 'Mir.skip'
+    for statement in reversed(statements):
+        if statement:
+            result = f'(Mir.seq ({statement}) {result})'
+    return result[1:-1]
+
+
+def translate(front, nf, source, case):
     prefix = frontend(front)
     ast = nf('Parse', front, prefix + f'''
 abbrev pub value : Parsed
@@ -149,15 +187,16 @@ value = (main_id seen, translate_batch seen app.count seen.count)
     result = re.fullmatch(r'\(' + entry + r', record \{failures = \[\]; skipped = \[\]; definitions = (.+)\}\)', mir)
     require(result, 'translation failed; see Mir.out')
     definitions = result[1]
-    require(definitions.startswith('of_code ' + entry + ' record ') and
-            definitions.count('of_code ') == 1 and definitions.endswith(' ∷ []'), 'unexpected MIR')
+    if case != 'call':
+        require(definitions.startswith('of_code ' + entry + ' record ') and
+                definitions.count('of_code ') == 1 and definitions.endswith(' ∷ []'), 'unexpected MIR')
     return entry, definitions
 
 
-def render(apple, nf, entry, definitions):
+def render(apple, nf, entry, definitions, case):
     lib = apple / 'src/Lib.antt'
     lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Probe\n', 1))
-    rendered = nf('Probe', apple, f'''
+    body = f'''
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from std.List use List, [], ◌∷◌
@@ -170,11 +209,26 @@ from RattleApple use render_main
 abbrev mir : ℕ × List Definition
 mir = ({entry}, {definitions})
 
+'''
+    if case == 'call':
+        forwarded = forward_call_slots(entry, definitions)
+        body += f'''
+abbrev forwarded : ℕ × List Definition
+forwarded = ({entry}, {forwarded})
+
+value : Option (String × String) × Option (String × String)
+value = (render_main mac mir, render_main mac forwarded)
+'''
+        pattern = r'\(std\.Option\.none, std\.Option\.some \((.*)\)\)'
+    else:
+        body += '''
 value : Option (String × String)
 value = render_main mac mir
-''')
-    match = re.fullmatch(r'std.Option.some \((.*)\)', rendered)
-    require(match, 'render_main failed')
+'''
+        pattern = r'std\.Option\.some \((.*)\)'
+    rendered = nf('Probe', apple, body)
+    match = re.fullmatch(pattern, rendered)
+    require(match, 'unexpected render_main result; see Probe.out')
     assembly, _ = json.loads('[' + match[1] + ']')
     return assembly
 
@@ -218,11 +272,15 @@ def main():
         if key.startswith('DYLD_'):
             del os.environ[key]
     require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
-    for expected in (0, 42):
-        directory = output / str(expected)
+    for case, program, expected in (
+        ('call', 'fn identity(x: u8) -> u8 { x }\nfn main() -> u8 { identity(37) }\n', 37),
+        ('0', 'fn main() -> u8 { 0 }\n', 0),
+        ('42', 'fn main() -> u8 { 42 }\n', 42),
+    ):
+        directory = output / case
         directory.mkdir()
         source = directory / 'main.rt'
-        source.write_text(f'fn main() -> u8 {{ {expected} }}\n')
+        source.write_text(program)
 
         def nf(name, root, body):
             module = f'src/{name}.antt'
@@ -232,12 +290,12 @@ def main():
                        module, 'value'], cwd=root, timeout=180)
 
         front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
-        entry, definitions = translate(front, nf, source.read_bytes())
+        entry, definitions = translate(front, nf, source.read_bytes(), case)
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions)
+        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, case)
         link_and_run(directory, assembly, expected)
 
 
