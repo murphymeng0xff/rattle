@@ -1,0 +1,245 @@
+"""Exercise two stage0 constant returns on an Apple Silicon MacBook."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import struct
+import subprocess as sp
+import time
+
+
+BASE = '3237c1496bb7566637d2bacf51c67d8c984d4e56'
+APPLE = 'ddc716f99270bf677b37b4ac7c32371ebed834c1'
+REPO = Path(__file__).resolve().parents[4]
+COMMON = [
+    'antt/lib', 'antt/third_party', 'rattle/antt/lib', 'rattle/reference/src', 'rattle/reference/mounts',
+    'rattle/reference/antt-project.json', 'rattle/logic/semantics', 'rattle/logic/guarantees',
+    'rattle/compiler/base/specs', 'rattle/compiler/body/specs', 'rattle/compiler/syntax/specs',
+    'rattle/compiler/lemmas', 'rattle/third_party/rust/compiler/syntax/specs', 'rattle/logic/triples',
+    'rattle/library/core/specs/Text/Char.antt',
+    'rattle/third_party/lean4/logic', 'rattle/third_party/minirust/logic',
+    'rattle/third_party/lambda-rust/logic', 'rattle/third_party/nola/logic',
+    'rattle/third_party/rust/logic', 'rattle/third_party/rust/reference',
+]
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def check_lid():
+    info = sp.check_output(['/usr/sbin/ioreg', '-r', '-k', 'AppleClamshellState', '-d', '1'],
+                           text=True, timeout=2)
+    state = re.findall(r'"AppleClamshellState" = (\S+)', info)
+    require(state == ['No'], f'lid closed or unknown: {state}')
+
+
+def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
+    check_lid()
+    start = time.monotonic()
+    cwd = cwd or directory
+    output = directory / (tag + '.out')
+    with output.open('xb') as out, (directory / (tag + '.log')).open('x') as log:
+        print(cwd, shlex.join(args), f'timeout={timeout}', file=log, flush=True)
+        proc = sp.Popen(args, cwd=cwd, start_new_session=True, stdout=out, stderr=log)
+        peak = 0
+        try:
+            while proc.poll() is None:
+                remaining = timeout - (time.monotonic() - start)
+                require(remaining > 0, tag + ' timed out')
+                try:
+                    proc.wait(timeout=min(remaining, 0.5))
+                except sp.TimeoutExpired:
+                    check_lid()
+                    rss = sp.run(['/bin/ps', '-o', 'rss=', '-p', str(proc.pid)],
+                                 capture_output=True, timeout=2).stdout.strip()
+                    peak = max(peak, int(rss or 0))
+                    require(peak <= 4 * 1024**2, tag + ' exceeded 4 GiB RSS')
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            status = proc.wait()
+            (directory / (tag + '.exit')).write_text(f'{status}\n')
+            print('sampled peak KiB', peak, 'seconds', time.monotonic() - start, file=log)
+            print(directory.name, tag, status, flush=True)
+    require(status == expected, f'{tag}: expected {expected}, got {status}; see {directory}')
+    return output.read_text().strip()
+
+
+def export(directory, name, revision, paths):
+    root = directory / name
+    root.mkdir()
+    run(directory, name + '-archive', ['/usr/bin/git', '--no-lazy-fetch', '--no-replace-objects',
+        '-C', str(REPO), 'archive', '--output=' + str(root) + '.tar', revision, *COMMON, *paths],
+        timeout=30)
+    run(directory, name + '-extract', ['/usr/bin/tar', '-xf', name + '.tar', '-C', name], timeout=30)
+    return root
+
+
+def frontend(front):
+    reference = front / 'rattle/reference'
+    project = json.loads((reference / 'antt-project.json').read_text())
+    project['name'] = 'Build'
+    project['mounts'] = {k: 'rattle/reference/' + v for k, v in project['mounts'].items()}
+    project['mounts']['RattleReference'] = 'rattle/reference'
+    (front / 'antt-project.json').write_text(json.dumps(project))
+    (front / 'src').mkdir()
+    (front / 'src/Lib.antt').write_text('pub mod Parse\npub mod Name\npub mod Mir\n')
+
+    # Keep the stage0 definitions through main_id. Only later stages need the mini backend.
+    lib = (reference / 'stage0/src/Lib.antt').read_text()
+    prefix = lib[:lib.index('-- The inverse of `nested`')]
+    return prefix.replace('from RattleMini.Source use Source',
+                          'from Rattle.limits.specs.TheConstants use DEFAULT_MACRO_DEPTH, '
+                          'DEFAULT_SEARCH_DEPTH, DEFAULT_TYPE_DEPTH')
+
+
+def byte_list(data):
+    return '[ ' + ', '.join(map(str, data)) + ' ]'
+
+
+def translate(front, nf, source):
+    prefix = frontend(front)
+    ast = nf('Parse', front, prefix + f'''
+abbrev pub value : Parsed
+value = parse_pieces [ ([], {byte_list(source)}) ]
+''')
+    require(ast.startswith('record {failures = []; pieces = '), 'parse failed')
+    ops = (front / 'rattle/library/core/src/ops.rt').read_bytes()
+    start = ops.index(b'#[lang = "drop"]')
+    drop = ops[start:ops.index(b'\n}\n', start) + 3]
+    context = prefix + f'''
+abbrev syntax : Parsed
+syntax = {ast}
+
+abbrev core_source : Parsed
+core_source = parse_pieces [ ([], text "pub mod ops;"), ([ text "ops" ], {byte_list(drop)}) ]
+''' + '''
+abbrev core_named : Named
+core_named = name_crate (no_items (record { max_type_depth = DEFAULT_TYPE_DEPTH })
+  (record { search_depth = DEFAULT_SEARCH_DEPTH; max_macro_depth = DEFAULT_MACRO_DEPTH }))
+  (record { name = text "core"; dependencies = []; files = [] }) (files_of [ core_source ]) []
+
+abbrev core_every : Id → Item
+core_every = then_named (λ _. no_item) core_named
+
+abbrev app : Named
+app = name_crate (items_of core_every core_named)
+  (record { name = text "probe"; dependencies = []; files = [] }) (files_of [ syntax ]) []
+
+abbrev seen : Items
+seen = items_of (then_named core_every app) app
+'''
+    names = nf('Name', front, context + '''
+abbrev pub value : List Failure × List Failure × List Failure × List Failure × Id
+value = (core_source.failures, core_named.failures, syntax.failures, app.failures, main_id seen)
+''')
+    match = re.fullmatch(r'\(\[\], \[\], \[\], \[\], ([1-9]\d*)\)', names)
+    require(match, 'parse or naming failure; see Name.out')
+    entry = match[1]
+    mir = nf('Mir', front, context + '''
+abbrev pub value : Id × Translated
+value = (main_id seen, translate_batch seen app.count seen.count)
+''')
+    result = re.fullmatch(r'\(' + entry + r', record \{failures = \[\]; skipped = \[\]; definitions = (.+)\}\)', mir)
+    require(result, 'translation failed; see Mir.out')
+    definitions = result[1]
+    require(definitions.startswith('of_code ' + entry + ' record ') and
+            definitions.count('of_code ') == 1 and definitions.endswith(' ∷ []'), 'unexpected MIR')
+    return entry, definitions
+
+
+def render(apple, nf, entry, definitions):
+    lib = apple / 'src/Lib.antt'
+    lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Probe\n', 1))
+    rendered = nf('Probe', apple, f'''
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from std.List use List, [], ◌∷◌
+from std.Option use Option
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+use RattleLanguage.Syntax as Mir
+from RattleApple.MachO use mac
+from RattleApple use render_main
+
+abbrev mir : ℕ × List Definition
+mir = ({entry}, {definitions})
+
+value : Option (String × String)
+value = render_main mac mir
+''')
+    match = re.fullmatch(r'std.Option.some \((.*)\)', rendered)
+    require(match, 'render_main failed')
+    assembly, _ = json.loads('[' + match[1] + ']')
+    return assembly
+
+
+def link_and_run(directory, assembly, expected):
+    match = re.fullmatch(r'\.text\n\.p2align 2\n\.globl _main\n_main:\n\.byte ([0-9,]+)\n', assembly)
+    require(match, 'unexpected assembly')
+    # movz w0, #imm; ret
+    code = struct.pack('<II', 0x52800000 | (expected << 5), 0xd65f03c0)
+    require(bytes(map(int, match[1].split(','))) == code, 'unexpected instructions')
+    (directory / 'generated.s').write_bytes(assembly.encode())
+    run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', 'generated.s', '-o', 'main'], timeout=30)
+    fmt = run(directory, 'format', ['/usr/bin/file', 'main'])
+    require('Mach-O 64-bit executable arm64' in fmt, 'wrong executable format')
+    symbols = run(directory, 'symbols', ['/usr/bin/nm', '-n', 'main'])
+    load = run(directory, 'load', ['/usr/bin/otool', '-l', 'main'])
+    run(directory, 'code', ['/usr/bin/otool', '-tvV', 'main'])
+    require(load.count('sectname ') == 1 and load.count('cmd LC_MAIN') == 1, 'unexpected layout')
+    offset = int(re.search(r'cmd LC_MAIN\s+cmdsize \d+\s+entryoff (\d+)', load)[1])
+    addr, size, start = re.search(
+        r'sectname __text\s+segname __TEXT\s+addr (\S+)\s+size (\S+)\s+offset (\d+)', load).groups()
+    require(int(start) == offset and int(size, 16) == len(code) and
+            int(addr, 16) == int(re.search(r'(\w+) T _main$', symbols, re.M)[1], 16), 'wrong entry')
+    actual = (directory / 'main').read_bytes()[offset:offset + len(code)]
+    (directory / 'entry.hex').write_text(actual.hex() + '\n')
+    require(actual == code, 'linked entry differs from rendered bytes')
+    run(directory, 'run', ['/usr/bin/arch', '-arm64', './main'], timeout=5, expected=expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('antt', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    antt = str(args.antt.resolve(strict=True))
+    output = args.output.resolve()
+    check_lid()
+    output.mkdir(mode=0o700)
+    os.environ.update(JOBS='1', RAYON_NUM_THREADS='1', OMP_NUM_THREADS='1', TMPDIR=str(output))
+    for key in list(os.environ):
+        if key.startswith('DYLD_'):
+            del os.environ[key]
+    require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
+    for expected in (0, 42):
+        directory = output / str(expected)
+        directory.mkdir()
+        source = directory / 'main.rt'
+        source.write_text(f'fn main() -> u8 {{ {expected} }}\n')
+
+        def nf(name, root, body):
+            module = f'src/{name}.antt'
+            (root / module).write_text(body)
+            return run(directory, name, [antt, 'nf', '--whole', '-j', '1', '--step-limit',
+                       '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
+                       module, 'value'], cwd=root, timeout=180)
+
+        front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
+        entry, definitions = translate(front, nf, source.read_bytes())
+        back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
+                      'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
+                      'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
+                      'rattle/compiler/backend/refinement/behavior'])
+        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions)
+        link_and_run(directory, assembly, expected)
+
+
+if __name__ == '__main__':
+    main()
