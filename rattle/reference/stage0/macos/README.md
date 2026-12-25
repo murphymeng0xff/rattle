@@ -31,7 +31,8 @@ work=$(mktemp -d)
 ```
 
 Set `ANTT` to the executable path. The output directory must be new. A successful
-test exits 0 and prints `array run 37`, `array-middle run 20`, `array-oob rejected`,
+test exits 0 and prints `array-two run 22`, `array-four run 42`, `array run 37`,
+`array-middle run 20`, `array-two-oob rejected`, `array-oob rejected`, `array-four-oob rejected`,
 `call run 37`, `0 run 0`, `37 run 37`, `42 run 42`, `escape rejected`
 and `overwrite rejected`. Only positive cases produce `generated.s`, `main` and
 `entry.hex`. Each case keeps `main.rt`, the two source trees, generated modules and per-step
@@ -67,15 +68,18 @@ The driver stops if the lid state is closed or unknown.
 
 The array cases check that MIR contains the literals, two array slots, construction,
 an aggregate load and an element address. The patch resolves the generic array
-type in the instantiated context and accepts only `[u8; 3]`. Within the scope it
+type in the instantiated context and accepts only `[u8; 2]`, `[u8; 3]` and `[u8; 4]`.
+Construction requires exactly that many copies of known bytes. Within the scope it
 tracks constants and single-store slots, including the frontend's two-block copy
 and repeated loads of a constant `usize` index. A projection records its base
 and selected byte; loading it requires the base slot to still be live.
 
 Only one live byte may leave the scope. The existing scalar emitter materializes
-that byte, so there is no runtime array allocation or dynamic indexing. Changing
-`a[2]` to `a[1]` must change the native exit status to 20. `a[3]` must translate
-but be rejected by the renderer before linking.
+that byte, so there is no runtime array allocation or dynamic indexing. Selecting
+the last byte of `[11, 22]`, `[10, 20, 37]` and `[1, 2, 3, 42]` must give native
+exit statuses 22, 37 and 42 respectively. Selecting the middle byte of the
+three-byte array must give 20. For each length, an index equal to the length
+must translate but fail the renderer's element lookup before linking.
 
 ## Private byte storage
 

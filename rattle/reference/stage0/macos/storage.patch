@@ -23,7 +23,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1574,99 @@
+@@ -1560,3 +1574,103 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -37,12 +37,16 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      eqb loaded arg && byte_local dest
 +  private_tail _ _ = false
 +
-+  -- Closed constant propagation for private [u8; 3] scopes. A slot goes
++  -- Closed constant propagation for small private byte arrays. A slot goes
 +  -- from vacant to filled to expired; a projection retains its base local.
++  abbrev private_length : Context → Ty → Option ℕ
++  private_length ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
++    some (Concrete.array_of (scalar (int u8)) n) ↦ only_if (leb 2 n && leb n 4) n
++    | _ ↦ none ]
++  private_length _ _ = none
++
 +  abbrev array_ty : Context → Ty → Bool
-+  array_ty ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
-+    some (Concrete.array_of (scalar (int u8)) n) ↦ eqb n 3 | _ ↦ false ]
-+  array_ty _ _ = false
++  array_ty ctx ty = elim (private_length ctx ty) [ some _ ↦ true | _ ↦ false ]
 +
 +  abbrev same_private_ty : Ty → Ty → Bool
 +  same_private_ty (int u8) (int u8) = true
@@ -63,13 +67,13 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
 +  abbrev private_rhs : Context → PrivateEnv → Rvalue → Option PrivateValue
 +  private_rhs _ _ (operand (constant (int u8) n)) = only_if (ltb n 256) (byte_value n)
-+  private_rhs _ _ (operand (constant usize n)) = only_if (ltb n 3) (index_value n)
-+  private_rhs ctx env (construct (Ty.generic i) zero [ copy a, copy b, copy c ]) = do
-+    _ ← only_if (array_ty ctx (Ty.generic i)) tt
-+    x ← read_byte env a
-+    y ← read_byte env b
-+    z ← read_byte env c
-+    some (array_value i [ x, y, z ])
++  -- Check the index against the actual array at projection via get_elem?.
++  private_rhs _ _ (operand (constant usize n)) = some (index_value n)
++  private_rhs ctx env (construct (Ty.generic i) zero args) = do
++    n ← private_length ctx (Ty.generic i)
++    _ ← only_if (eqb (length args) n) tt
++    xs ← traverse (λ op. elim op [ copy id ↦ read_byte env id | _ ↦ none ]) args
++    some (array_value i xs)
 +  private_rhs _ env (Rvalue.load (deref (copy p) ty)) = do
 +    ptr ← env p
 +    elim ptr [
@@ -123,7 +127,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  private_body _ _ _ = none
 
    abbrev mutual
-@@ -1589,3 +1699,18 @@
+@@ -1589,3 +1703,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -142,7 +146,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1722,14 @@
+@@ -1597,2 +1726,14 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
