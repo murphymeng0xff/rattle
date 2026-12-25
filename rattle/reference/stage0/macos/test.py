@@ -15,7 +15,16 @@ import time
 BASE = '3237c1496bb7566637d2bacf51c67d8c984d4e56'
 APPLE = 'ddc716f99270bf677b37b4ac7c32371ebed834c1'
 REPO = Path(__file__).resolve().parents[4]
+SIXTEEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 61]
+THIRTY_TWO = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 93,
+]
 ARRAYS = {
+    'array-sixteen': (SIXTEEN, 15),
+    'array-thirty-two': (THIRTY_TWO, 31),
+    'array-sixteen-oob': (SIXTEEN, 16),
+    'array-thirty-two-oob': (THIRTY_TWO, 32),
     'array-one': ([13], 0),
     'array-two': ([11, 22], 1),
     'array-four': ([1, 2, 3, 42], 3),

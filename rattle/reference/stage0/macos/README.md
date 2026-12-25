@@ -31,7 +31,9 @@ work=$(mktemp -d)
 ```
 
 Set `ANTT` to the executable path. The output directory must be new. A successful
-test exits 0 and prints `array-one run 13`, `array-two run 22`, `array-four run 42`,
+test exits 0 and prints `array-sixteen run 61`, `array-thirty-two run 93`,
+`array-sixteen-oob rejected`, `array-thirty-two-oob rejected`,
+`array-one run 13`, `array-two run 22`, `array-four run 42`,
 `array-five run 5`, `array-six run 6`, `array-seven run 7`, `array-eight run 8`,
 `array run 37`, `array-middle run 20`, `array-one-oob rejected`, `array-two-oob rejected`,
 `array-oob rejected`, `array-four-oob rejected`, `array-five-oob rejected`,
@@ -71,7 +73,8 @@ The driver stops if the lid state is closed or unknown.
 
 The array cases check that MIR contains the literals, two array slots, construction,
 an aggregate load and an element address. The patch resolves the generic array
-type in the instantiated context and accepts only `[u8; N]` for `1 <= N <= 8`.
+type in the instantiated context and accepts only `[u8; N]` for lengths 1 through 8,
+16 and 32.
 Construction requires exactly that many copies of known bytes. Within the scope it
 tracks constants and single-store slots, including the frontend's two-block copy
 and repeated loads of a constant `usize` index. A projection records its base
@@ -80,7 +83,8 @@ and selected byte; loading it requires the base slot to still be live.
 Only one live byte may leave the scope. The existing scalar emitter materializes
 that byte, so there is no runtime array allocation or dynamic indexing. Selecting
 the last byte for lengths 1 through 8 must give native exit statuses 13, 22, 37,
-42, 5, 6, 7 and 8 respectively. Selecting the middle byte of `[10, 20, 37]`
+42, 5, 6, 7 and 8 respectively. The 16-byte and 32-byte cases read indices 15
+and 31 and must exit with 61 and 93 respectively. Selecting the middle byte of `[10, 20, 37]`
 must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
 

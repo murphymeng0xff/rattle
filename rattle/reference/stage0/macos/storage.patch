@@ -41,7 +41,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  -- from vacant to filled to expired; a projection retains its base local.
 +  abbrev private_length : Context → Ty → Option ℕ
 +  private_length ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
-+    some (Concrete.array_of (scalar (int u8)) n) ↦ only_if (leb 1 n && leb n 8) n
++    some (Concrete.array_of (scalar (int u8)) n) ↦ only_if ((leb 1 n && leb n 8) || eqb n 16 || eqb n 32) n
 +    | _ ↦ none ]
 +  private_length _ _ = none
 +
