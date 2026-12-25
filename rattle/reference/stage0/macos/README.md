@@ -31,9 +31,11 @@ work=$(mktemp -d)
 ```
 
 Set `ANTT` to the executable path. The output directory must be new. A successful
-test exits 0 and prints `array-two run 22`, `array-four run 42`, `array-five run 5`,
-`array-eight run 8`, `array run 37`, `array-middle run 20`, `array-two-oob rejected`,
-`array-oob rejected`, `array-four-oob rejected`, `array-five-oob rejected`, `array-eight-oob rejected`,
+test exits 0 and prints `array-one run 13`, `array-two run 22`, `array-four run 42`,
+`array-five run 5`, `array-six run 6`, `array-seven run 7`, `array-eight run 8`,
+`array run 37`, `array-middle run 20`, `array-one-oob rejected`, `array-two-oob rejected`,
+`array-oob rejected`, `array-four-oob rejected`, `array-five-oob rejected`,
+`array-six-oob rejected`, `array-seven-oob rejected`, `array-eight-oob rejected`,
 `call run 37`, `0 run 0`, `37 run 37`, `42 run 42`, `escape rejected`
 and `overwrite rejected`. Only positive cases produce `generated.s`, `main` and
 `entry.hex`. Each case keeps `main.rt`, the two source trees, generated modules and per-step
@@ -69,7 +71,7 @@ The driver stops if the lid state is closed or unknown.
 
 The array cases check that MIR contains the literals, two array slots, construction,
 an aggregate load and an element address. The patch resolves the generic array
-type in the instantiated context and accepts only `[u8; N]` for N equal to 2, 3, 4, 5 or 8.
+type in the instantiated context and accepts only `[u8; N]` for `1 <= N <= 8`.
 Construction requires exactly that many copies of known bytes. Within the scope it
 tracks constants and single-store slots, including the frontend's two-block copy
 and repeated loads of a constant `usize` index. A projection records its base
@@ -77,10 +79,9 @@ and selected byte; loading it requires the base slot to still be live.
 
 Only one live byte may leave the scope. The existing scalar emitter materializes
 that byte, so there is no runtime array allocation or dynamic indexing. Selecting
-the last byte of `[11, 22]`, `[10, 20, 37]`, `[1, 2, 3, 42]`, `[9, 8, 7, 6, 5]`
-and `[1, 2, 3, 4, 5, 6, 7, 8]` must give native exit statuses 22, 37, 42, 5 and 8
-respectively. Selecting the middle byte of the
-three-byte array must give 20. For each length, an index equal to the length
+the last byte for lengths 1 through 8 must give native exit statuses 13, 22, 37,
+42, 5, 6, 7 and 8 respectively. Selecting the middle byte of `[10, 20, 37]`
+must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
 
 ## Private byte storage

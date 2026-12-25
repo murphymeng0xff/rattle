@@ -16,16 +16,22 @@ BASE = '3237c1496bb7566637d2bacf51c67d8c984d4e56'
 APPLE = 'ddc716f99270bf677b37b4ac7c32371ebed834c1'
 REPO = Path(__file__).resolve().parents[4]
 ARRAYS = {
+    'array-one': ([13], 0),
     'array-two': ([11, 22], 1),
     'array-four': ([1, 2, 3, 42], 3),
     'array-five': ([9, 8, 7, 6, 5], 4),
+    'array-six': ([1, 2, 3, 4, 5, 6], 5),
+    'array-seven': ([1, 2, 3, 4, 5, 6, 7], 6),
     'array-eight': ([1, 2, 3, 4, 5, 6, 7, 8], 7),
     'array': ([10, 20, 37], 2),
     'array-middle': ([10, 20, 37], 1),
+    'array-one-oob': ([13], 1),
     'array-two-oob': ([11, 22], 2),
     'array-oob': ([10, 20, 37], 3),
     'array-four-oob': ([1, 2, 3, 42], 4),
     'array-five-oob': ([9, 8, 7, 6, 5], 5),
+    'array-six-oob': ([1, 2, 3, 4, 5, 6], 6),
+    'array-seven-oob': ([1, 2, 3, 4, 5, 6, 7], 7),
     'array-eight-oob': ([1, 2, 3, 4, 5, 6, 7, 8], 8),
 }
 COMMON = [
