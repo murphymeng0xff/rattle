@@ -1,11 +1,15 @@
-# Native constant returns and an inlined u8 call on macOS arm64
+# Native u8 returns, calls and array indexing on macOS arm64
 
-This regression runs the following call and two constant returns (0 and 42)
+This regression runs a call, array projections and constant returns (0, 37 and 42)
 through selected stage0 definitions and a community Apple renderer:
 
 ```rattle
 fn identity(x: u8) -> u8 { x }
 fn main() -> u8 { identity(37) }
+```
+
+```rattle
+fn main() -> u8 { let a: [u8; 3] = [10, 20, 37]; a[2] }
 ```
 
 The driver applies `storage.patch` to the exported Apple backend and passes the
@@ -27,7 +31,8 @@ work=$(mktemp -d)
 ```
 
 Set `ANTT` to the executable path. The output directory must be new. A successful
-test exits 0 and prints `call run 37`, `0 run 0`, `42 run 42`, `escape rejected`
+test exits 0 and prints `array run 37`, `array-middle run 20`, `array-oob rejected`,
+`call run 37`, `0 run 0`, `37 run 37`, `42 run 42`, `escape rejected`
 and `overwrite rejected`. Only positive cases produce `generated.s`, `main` and
 `entry.hex`. Each case keeps `main.rt`, the two source trees, generated modules and per-step
 `.out` (stdout), `.log` (directory, command, timeout, stderr, sampled RSS and
@@ -41,21 +46,36 @@ The driver stops if the lid state is closed or unknown.
    `3237c1496bb7566637d2bacf51c67d8c984d4e56`: use `reference/stage0/src/Lib.antt`
    through `main_id`, replacing the later backend's `Source` import with the
    default limits. Parse the source bytes and pass the full parsed record to
-   naming and translation. The minimal `core` exposes just `ops` with the `Drop`
-   trait extracted from `library/core/src/ops.rt`. Require empty failure and skip
+   naming and translation. The minimal `core` exposes `ops` with the `Drop`
+   trait extracted from `library/core/src/ops.rt`. Array cases also declare
+   `#[lang = "copy"] pub trait Copy {}` in `marker` for elaboration. Require empty failure and skip
    lists. Require one code definition for each constant case. For the call,
    check two distinct definitions, both signatures and the complete bodies,
    including the argument, direct call to the helper's ID and returned result.
 2. [Community PR #3](https://github.com/anthropics/rattle/pull/3), pinned to
    `ddc716f99270bf677b37b4ac7c32371ebed834c1`: patch `Scalar.antt` and declare a probe module in the
    exported `bootstrap/apple` project. Pass the entry and complete definition list
-   to `render_main mac` once per program. Require `none` for both negative cases.
+   to `render_main mac` once per program. Require `none` for all negative cases.
    Use the first string of the successful result as assembly without edits.
 3. Check the assembly shape and bytes, then link with Apple clang (`-arch arm64`).
    Require `LC_MAIN` to point to the sole eight-byte `__TEXT,__text` section at
    `_main`. Check the linked bytes encode `mov w0, #imm; ret` (`00008052c0035fd6`
    for 0, `40058052c0035fd6` for 42, `a0048052c0035fd6` for 37) before running
    under `arch -arm64` with a five-second timeout and checking the exit status.
+
+## Private array storage
+
+The array cases check that MIR contains the literals, two array slots, construction,
+an aggregate load and an element address. The patch resolves the generic array
+type in the instantiated context and accepts only `[u8; 3]`. Within the scope it
+tracks constants and single-store slots, including the frontend's two-block copy
+and repeated loads of a constant `usize` index. A projection records its base
+and selected byte; loading it requires the base slot to still be live.
+
+Only one live byte may leave the scope. The existing scalar emitter materializes
+that byte, so there is no runtime array allocation or dynamic indexing. Changing
+`a[2]` to `a[1]` must change the native exit status to 20. `a[3]` must translate
+but be rejected by the renderer before linking.
 
 ## Private byte storage
 

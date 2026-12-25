@@ -7,7 +7,23 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  -- Conservatively keep incoming values through the private store.
 +  live_stmt (Statement.with_storage _ _ _) _ _ = λ _. true
    live_stmt (return source) _ _ = reads_operand source
-@@ -1560,3 +1562,14 @@
+@@ -1350,3 +1352,15 @@
+ Call = FunctionId → List GenericArg → List Operand → (Location → Continuation) → Continuation
+
++data PrivateValue : Type 0 where
++  byte_value : ℕ → PrivateValue
++  index_value : ℕ → PrivateValue
++  array_value : ℕ → List ℕ → PrivateValue
++  projection : Local → ℕ → PrivateValue
++  vacant : Ty → PrivateValue
++  filled : PrivateValue → PrivateValue
++  expired : PrivateValue
++
++abbrev PrivateEnv : Type 0
++PrivateEnv = Local → Option PrivateValue
++
+ mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
+@@ -1560,3 +1574,99 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -20,9 +36,94 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  private_tail loaded (Statement.call dest (function _ []) [ copy arg ] ⨾ skip) =
 +      eqb loaded arg && byte_local dest
 +  private_tail _ _ = false
++
++  -- Closed constant propagation for private [u8; 3] scopes. A slot goes
++  -- from vacant to filled to expired; a projection retains its base local.
++  abbrev array_ty : Context → Ty → Bool
++  array_ty ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
++    some (Concrete.array_of (scalar (int u8)) n) ↦ eqb n 3 | _ ↦ false ]
++  array_ty _ _ = false
++
++  abbrev same_private_ty : Ty → Ty → Bool
++  same_private_ty (int u8) (int u8) = true
++  same_private_ty usize usize = true
++  same_private_ty (Ty.generic a) (Ty.generic b) = eqb a b
++  same_private_ty _ _ = false
++
++  abbrev fits_private : Ty → PrivateValue → Bool
++  fits_private (int u8) (byte_value _) = true
++  fits_private usize (index_value _) = true
++  fits_private (Ty.generic i) (array_value j _) = eqb i j
++  fits_private Ty.non_null (projection _ _) = true
++  fits_private Ty.raw_pointer (projection _ _) = true
++  fits_private _ _ = false
++
++  abbrev read_byte : PrivateEnv → Local → Option ℕ
++  read_byte env id = elim (env id) [ some (byte_value n) ↦ some n | _ ↦ none ]
++
++  abbrev private_rhs : Context → PrivateEnv → Rvalue → Option PrivateValue
++  private_rhs _ _ (operand (constant (int u8) n)) = only_if (ltb n 256) (byte_value n)
++  private_rhs _ _ (operand (constant usize n)) = only_if (ltb n 3) (index_value n)
++  private_rhs ctx env (construct (Ty.generic i) zero [ copy a, copy b, copy c ]) = do
++    _ ← only_if (array_ty ctx (Ty.generic i)) tt
++    x ← read_byte env a
++    y ← read_byte env b
++    z ← read_byte env c
++    some (array_value i [ x, y, z ])
++  private_rhs _ env (Rvalue.load (deref (copy p) ty)) = do
++    ptr ← env p
++    elim ptr [
++        filled value ↦ only_if (fits_private ty value) value
++      | projection base n ↦ do
++          _ ← elim (env base) [ some (filled (array_value _ _)) ↦ some tt | _ ↦ none ]
++          only_if (same_private_ty ty (int u8)) (byte_value n)
++      | _ ↦ none ]
++  private_rhs _ env (address_of (element_of (deref (copy p) (Ty.generic i)) (copy idx))) = do
++    xs ← elim (env p) [ some (filled (array_value j xs)) ↦ only_if (eqb i j) xs | _ ↦ none ]
++    k ← elim (env idx) [ some (index_value k) ↦ some k | _ ↦ none ]
++    map (projection p) (get_elem? xs k)
++  private_rhs _ env (address_of (deref (copy p) (int u8))) =
++      elim (env p) [ some (projection base n) ↦ some (projection base n) | _ ↦ none ]
++  private_rhs _ _ _ = none
++
++  abbrev private_store : PrivateEnv → Local → Ty → Local → Option PrivateEnv
++  private_store env p ty src = do
++    _ ← elim (env p) [ some (vacant t) ↦ only_if (same_private_ty t ty) tt | _ ↦ none ]
++    value ← env src
++    only_if (fits_private ty value) (update env p (filled value))
++
++  abbrev private_body : State → Body → PrivateEnv → Option PrivateEnv
++  private_body _ skip env = some env
++  private_body state (Statement.with_storage p ty body ⨾ rest) env = do
++    _ ← only_if (same_private_ty ty (int u8) || same_private_ty ty usize || array_ty state.context ty) tt
++    _ ← elim (get_elem? types p) [ some Ty.non_null ↦ some tt | _ ↦ none ]
++    _ ← elim (state.locals p) [ none ↦ some tt | _ ↦ none ]
++    _ ← elim (env p) [ none ↦ some tt | _ ↦ none ]
++    after ← private_body state body (update env p (vacant ty))
++    private_body state rest (update after p expired)
++  private_body state (assign id rhs ⨾ rest) env = do
++    ty ← get_elem? types id
++    value ← private_rhs state.context env rhs
++    _ ← only_if (fits_private ty value) tt
++    _ ← elim (env id) [ none ↦ some tt | some (projection _ _) ↦ some tt | _ ↦ none ]
++    private_body state rest (update env id value)
++  private_body state (Statement.store (deref (copy p) ty) (copy src) ⨾ rest) env = do
++    after ← private_store env p ty src
++    private_body state rest after
++  -- The array copy exits both blocks, skipping the unreachable statement.
++  private_body state (block (block (assign id (Rvalue.load (deref (copy p) ty)) ⨾
++      Statement.store (deref (copy q) dest_ty) (copy src) ⨾ exit (suc zero) ⨾ skip) ⨾
++      unreachable ⨾ skip) ⨾ rest) env = do
++    _ ← only_if (array_ty state.context ty && eqb id src) tt
++    local_ty ← get_elem? types id
++    _ ← only_if (same_private_ty local_ty ty) tt
++    value ← private_rhs state.context env (Rvalue.load (deref (copy p) ty))
++    after ← private_store (update env id value) q dest_ty src
++    private_body state rest after
++  private_body _ _ _ = none
 
    abbrev mutual
-@@ -1589,3 +1602,18 @@
+@@ -1589,3 +1699,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -41,11 +142,18 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1625,7 @@
+@@ -1597,2 +1722,14 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
 +      _ ← elim (get_elem? types ptr) [ some Ty.non_null ↦ some tt | _ ↦ none ]
 +      _ ← elim (state.locals ptr) [ none ↦ some tt | _ ↦ none ]
 +      storage ptr body live live_leave next leave state
++    step (Statement.with_storage ptr (Ty.generic i) body) live _ next _ = λ state. do
++      _ ← only_if (not state.in_loop) tt
++      dest ← elim (without (λ id. not (live id)) all_locals) [ [ id ] ↦ some id | _ ↦ none ]
++      env ← private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (λ _. none)
++      bits ← read_byte env dest
++      after ← assign_local state dest (operand (constant (int u8) bits))
++      next (reclaim live after)
      step (Statement.loop body) _ live_leave _ leave = λ state. do

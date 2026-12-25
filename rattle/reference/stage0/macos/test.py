@@ -1,4 +1,4 @@
-"""Exercise stage0 constant returns and a u8 call on an Apple Silicon MacBook."""
+"""Exercise stage0 u8 returns, calls and array indexing on an Apple Silicon MacBook."""
 
 import argparse
 import json
@@ -67,6 +67,7 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
             (directory / (tag + '.exit')).write_text(f'{status}\n')
             print('sampled peak KiB', peak, 'seconds', time.monotonic() - start, file=log)
             print(directory.name, tag, status, flush=True)
+    check_lid()
     require(status == expected, f'{tag}: expected {expected}, got {status}; see {directory}')
     return output.read_text().strip()
 
@@ -147,12 +148,18 @@ value = parse_pieces [ ([], {byte_list(source)}) ]
     ops = (front / 'rattle/library/core/src/ops.rt').read_bytes()
     start = ops.index(b'#[lang = "drop"]')
     drop = ops[start:ops.index(b'\n}\n', start) + 3]
+    modules = 'pub mod ops;'
+    files = f'([ text "ops" ], {byte_list(drop)})'
+    if case.startswith('array'):
+        modules += ' pub mod marker;'
+        copy_trait = b'#[lang = "copy"] pub trait Copy {}'
+        files += f', ([ text "marker" ], {byte_list(copy_trait)})'
     context = prefix + f'''
 abbrev syntax : Parsed
 syntax = {ast}
 
 abbrev core_source : Parsed
-core_source = parse_pieces [ ([], text "pub mod ops;"), ([ text "ops" ], {byte_list(drop)}) ]
+core_source = parse_pieces [ ([], text "{modules}"), {files} ]
 ''' + '''
 abbrev core_named : Named
 core_named = name_crate (no_items (record { max_type_depth = DEFAULT_TYPE_DEPTH })
@@ -185,7 +192,17 @@ value = (main_id seen, translate_batch seen app.count seen.count)
     definitions = result[1]
     if case == 'call':
         check_call(entry, definitions)
-    elif case in ('0', '42'):
+    elif case.startswith('array'):
+        index = {'array': 2, 'array-middle': 1, 'array-oob': 3}[case]
+        require(definitions.startswith('of_code ' + entry + ' record ') and
+                definitions.count('of_code ') == 1 and 'Mir.const_term 3 ∷ Mir.array_term ' in definitions and
+                re.findall(r'Mir.constant \(Mir.int Mir.u8\) (\d+)', definitions) == ['10', '20', '37'] and
+                f'Mir.constant Mir.usize {index})' in definitions and
+                len(re.findall(r'Mir.with_storage \d+ \(Mir.generic ', definitions)) == 2 and
+                'Mir.construct (Mir.generic ' in definitions and 'Mir.address_of (Mir.element_of ' in definitions and
+                re.search(r'Mir.load \(Mir.deref \(Mir.copy \d+\) \(Mir.generic ', definitions),
+                'expected private array construction and projection; see Mir.out')
+    elif case in ('0', '37', '42'):
         require(definitions.startswith('of_code ' + entry + ' record ') and
                 definitions.count('of_code ') == 1 and definitions.endswith(' ∷ []'), 'unexpected MIR')
     else:
@@ -269,8 +286,12 @@ def main():
             del os.environ[key]
     require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
     for case, program, expected in (
+        ('array', 'fn main() -> u8 { let a: [u8; 3] = [10, 20, 37]; a[2] }', 37),
+        ('array-middle', 'fn main() -> u8 { let a: [u8; 3] = [10, 20, 37]; a[1] }', 20),
+        ('array-oob', 'fn main() -> u8 { let a: [u8; 3] = [10, 20, 37]; a[3] }', None),
         ('call', 'fn identity(x: u8) -> u8 { x }\nfn main() -> u8 { identity(37) }\n', 37),
         ('0', 'fn main() -> u8 { 0 }\n', 0),
+        ('37', 'fn main() -> u8 { 37 }\n', 37),
         ('42', 'fn main() -> u8 { 42 }\n', 42),
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
