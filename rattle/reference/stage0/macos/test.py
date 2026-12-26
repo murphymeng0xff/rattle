@@ -278,7 +278,7 @@ value = render_main mac mir
 ''', reject)
 
 
-def replay_probe(apple, nf, lowering):
+def mir_probe(apple, nf, lowering, template):
     # As in the pinned Apple build.sh, reinsert the normalized MIR verbatim.
     lib = apple / 'src/Lib.antt'
     lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Lower\n', 1))
@@ -293,15 +293,16 @@ value : Outcome (List (Text × ℕ) × List Definition)
 value = {lowering}
 ''')
     require(lowered.startswith('accepted '), 'lowering failed; see Lower.out')
-    project = apple / 'antt-project.json'
-    config = json.loads(project.read_text())
-    config['mounts']['ReplayModel'] = str(Path(__file__).resolve().with_name('replay_model'))
-    project.write_text(json.dumps(config))
-    proof = Path(__file__).with_name('ReplayMir.antt.in').read_text()
+    if template == 'ReplayMir':
+        project = apple / 'antt-project.json'
+        config = json.loads(project.read_text())
+        config['mounts']['ReplayModel'] = str(Path(__file__).resolve().with_name('replay_model'))
+        project.write_text(json.dumps(config))
+    proof = Path(__file__).with_name(template + '.antt.in').read_text()
     return probe(apple, nf, proof.replace('@MIR@', lowered.removeprefix('accepted ')))
 
 
-def render_example(apple, nf, source, *, exports=False, modules=(), check_replay=False):
+def render_example(apple, nf, source, *, exports=False, modules=(), mir_template=None):
     files = [f'([], {byte_list(source)})']
     for module in modules:
         files.append(f'([ {byte_list(module.stem.encode())} ], {byte_list(module.read_bytes())})')
@@ -309,8 +310,8 @@ def render_example(apple, nf, source, *, exports=False, modules=(), check_replay
     lower = 'lower_exports' if exports else 'lower_main'
     render = 'render_exports linked' if exports else 'render_main'
     lowering = f"{lower} mac {byte_list(core)} [ {', '.join(files)} ]"
-    if check_replay:
-        return replay_probe(apple, nf, lowering)
+    if mir_template:
+        return mir_probe(apple, nf, lowering, mir_template)
     return probe(apple, nf, f'''
 from RattleApple use lower_exports, render_exports
 from RattleApple.MachO use linked
@@ -676,13 +677,18 @@ def main():
                           help='emit the education policy and replay token matcher together')
     examples.add_argument('--emit-approval', dest='example', action='store_const', const='approval',
                           help='emit education, replay matching and the synthetic approval gate')
-    examples.add_argument('--check-replay-mir', action='store_true', help='check the replay matcher on the lowered MIR')
+    examples.add_argument('--check-replay-mir', dest='check_mir', action='store_const', const='replay',
+                          help='check the replay matcher on the lowered MIR')
+    examples.add_argument('--check-approval-mir', dest='check_mir', action='store_const', const='approval',
+                          help='check the permit gate on the lowered MIR')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args()
-    if args.check_replay_mir:
-        args.example = 'replay'
+    mir_template = None
+    if args.check_mir:
+        args.example = args.check_mir
+        mir_template = args.check_mir.capitalize() + 'Mir'
     antt = str(args.antt.resolve(strict=True))
     output = args.output.resolve()
     check_lid()
@@ -752,10 +758,10 @@ def main():
                 rule.write_bytes((sources / rule.name).read_bytes())
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
-                                      check_replay=args.check_replay_mir,
+                                      mir_template=mir_template,
                                       exports=case in ('decision', 'education', 'education_index', 'replay', 'approval'))
-            if args.check_replay_mir:
-                run(directory, 'ReplayMir', [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
+            if mir_template:
+                run(directory, mir_template, [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                     'src/Probe.antt'], cwd=back / 'rattle/bootstrap/apple', timeout=180)
             (directory / 'generated.s').write_bytes(assembly.encode())

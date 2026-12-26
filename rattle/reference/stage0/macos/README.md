@@ -1195,6 +1195,34 @@ it performed no model/API calls, installs, real-data/device/video operations,
 compiler rebuild, proof run, or cryptanalysis. Local build products and existing
 untracked workspace evidence are retained.
 
+### Checking the permit gate on the actual MIR
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/gate-emit" --emit-approval
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/gate-mir" --check-approval-mir
+gate="$SCRATCH/gate-mir/approval"
+cmp "$SCRATCH/gate-emit/approval/main.rt" "$gate/main.rt"
+cmp "$SCRATCH/gate-emit/approval/generated.s" "$gate/generated.s"
+shasum -a 256 "$gate/Lower.out" "$gate/generated.s"
+```
+
+The check uses the same three files as `--emit-approval`. As for replay, the
+driver inserts the complete accepted `lower_exports mac` normal form from
+`Lower.out` into [ApprovalMir.antt.in](ApprovalMir.antt.in). `exports` checks
+the table (`education` 38, `replay_matches` 39, `approval_permit` 40). Both
+`render_exports` and the proof use that same `mir`. The generated assembly
+exports `_approval_permit` and matched the ordinary build byte for byte.
+
+For all three arguments below 256, `correct` proves that `Darwin.pure_run`
+on entry 40 returns the `u8` specified by `permit`. `permit_iff` and
+`deny_otherwise` prove that the byte is 1 exactly for `(1, 1, 1)` and 0 in
+every other case. `ApprovalMir.log` records `antt check --no-cache` (8
+declarations admitted, 0 rejected, 0 with holes; native `nat`, `char`,
+`string`). Only the gate is proved. The proof starts at MIR and excludes
+source lowering and reinsertion, approval authenticity, video comparison,
+host argument construction, Swift, FFI and ARM64 machine code.
+
 ### Native Rattle permit gate (follow-up)
 
 Baseline: `3046fd12f9af6850270a77e9ec1ed210422a88b8`.

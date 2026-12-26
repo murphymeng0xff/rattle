@@ -1,0 +1,66 @@
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from RattleApple use render_exports, export_program
+from RattleApple.MachO use linked
+from RattleApple.Darwin use pure_run
+from RattleApple.Word use by_cases, fits_word, positive_test
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use int, u8
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, int
+from RattleReference.Encoding.BuiltIn use Definition
+from RattleReference.Prelude use Text, text
+from RattleTrees.Proofs.Tree use root-node, pure-bind, bind_assoc
+from native.Bool use eqb
+from native.Nat use mod-eq_of_lt
+from std.Bool use cond, ◌&&◌
+from std.Logic use ◌↔◌
+from std.Path use refl, ◌≡◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+exports : mir.0 ≡ [ (text "education", 38), (text "replay_matches", 39), (text "approval_permit", 40) ]
+exports = refl
+
+value : Option (String × String)
+value = render_exports linked mac mir
+
+abbrev run : ℕ → ℕ → ℕ → Option Value
+run a m p =
+  let program = export_program mac mir in
+  pure_run program (enter program (call (record { id = 40; generic_args = [] })
+    [ int u8 (pos a), int u8 (pos m), int u8 (pos p) ] (scalar (int u8))))
+
+abbrev permit : ℕ → ℕ → ℕ → ℕ
+permit a m p = cond (eqb a 1 && (eqb m 1 && eqb p 1)) 1 0
+
+permit_iff : (a m p : ℕ) → (permit a m p ≡ 1) ↔ ((a ≡ 1) × (m ≡ 1) × (p ≡ 1))
+permit_iff a m p = grind_qf
+
+deny_otherwise : (a m p : ℕ) → ¬ ((a ≡ 1) × (m ≡ 1) × (p ≡ 1)) → permit a m p ≡ 0
+deny_otherwise a m p other = grind_qf
+
+correct : (a m p : ℕ) → a < 2 ^ 8 → m < 2 ^ 8 → p < 2 ^ 8 →
+  run a m p ≡ std.Option.some (int u8 (pos (permit a m p)))
+correct a m p ba bm bp =
+  by_cases (eqb a 1) (λ x. by_cases (eqb m 1) (λ y. by_cases (eqb p 1)
+    (λ z. simp (root-node, pure-bind, bind_assoc,
+      fits_word u8 ba, fits_word u8 bm, fits_word u8 bp,
+      mod-eq_of_lt ba, mod-eq_of_lt bm, mod-eq_of_lt bp,
+      positive_test eqb a 1 (x tt), positive_test eqb m 1 (y tt), positive_test eqb p 1 (z tt),
+      x tt, y tt, z tt))
+    (λ z. simp (root-node, pure-bind, bind_assoc,
+      fits_word u8 ba, fits_word u8 bm, fits_word u8 bp,
+      mod-eq_of_lt ba, mod-eq_of_lt bm, mod-eq_of_lt bp,
+      positive_test eqb a 1 (x tt), positive_test eqb m 1 (y tt), positive_test eqb p 1 (z tt),
+      x tt, y tt, z tt)))
+    (λ y. simp (root-node, pure-bind, bind_assoc,
+      fits_word u8 ba, fits_word u8 bm, fits_word u8 bp,
+      mod-eq_of_lt ba, mod-eq_of_lt bm, mod-eq_of_lt bp,
+      positive_test eqb a 1 (x tt), positive_test eqb m 1 (y tt), x tt, y tt)))
+    (λ x. simp (root-node, pure-bind, bind_assoc,
+      fits_word u8 ba, fits_word u8 bm, fits_word u8 bp,
+      mod-eq_of_lt ba, mod-eq_of_lt bm, mod-eq_of_lt bp,
+      positive_test eqb a 1 (x tt), x tt))
