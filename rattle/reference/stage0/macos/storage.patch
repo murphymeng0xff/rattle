@@ -111,7 +111,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    xs ← elim (env p) [ some (filled (array_value j xs)) ↦ only_if (eqb i j) xs | _ ↦ none ]
 +    elim (env idx) [
 +        some (index_value k) ↦ map (projection p) (get_elem? xs k)
-+      | some (index_reg r) ↦ only_if (leb 2 (length xs) && leb (length xs) 4) (indexed p r)
++      | some (index_reg r) ↦ only_if (leb 1 (length xs) && leb (length xs) 8) (indexed p r)
 +      | _ ↦ none ]
 +  private_rhs _ env (address_of (deref (copy p) (int u8))) =
 +      elim (env p) [ some (projection base n) ↦ some (projection base n)

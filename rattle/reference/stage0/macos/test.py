@@ -295,29 +295,57 @@ value = elim ({lower} mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
 ''')
 
 
+PICKS = {
+    'pick1': [13],
+    'pick2': [11, 22],
+    'pick': [10, 20, 37],
+    'pick4': [0, 128, 255, 42],
+    'pick5': [9, 8, 7, 6, 5],
+    'pick6': [17, 91, 4, 0, 127, 6],
+    'pick7': [32, 9, 254, 1, 200, 61, 7],
+    'pick8': [255, 0, 128, 12, 244, 3, 92, 8],
+}
+
+
+def pick_source():
+    def export_pick(name, values, index):
+        return f'''#[unsafe(no_mangle)]
+pub extern "C" fn {name}(i: usize) -> u8 {{
+    let a: [u8; {len(values)}] = {values};
+    a[{index}]
+}}
+'''
+    dynamic = ''.join(export_pick(name, values, 'i') for name, values in PICKS.items())
+    return dynamic + export_pick('fixed', PICKS['pick'], 1)
+
+
 def check_pick(directory, assembly):
     (directory / 'pick.s').write_text(assembly)
-    (directory / 'host.c').write_text('''#include <stdint.h>
+    declarations = '\n'.join(f'extern uint8_t {name}(size_t i);' for name in PICKS)
+    dispatch = '\n'.join(f'    case {len(values)}: value = {name}(i); break;' for name, values in PICKS.items())
+    (directory / 'host.c').write_text(f'''#include <stdint.h>
 #include <stdio.h>
-extern uint8_t pick2(size_t i);
-extern uint8_t pick(size_t i);
-extern uint8_t pick4(size_t i);
+{declarations}
 extern uint8_t fixed(size_t i);
-int main(int argc, char **argv) {
-    if (argc != 3 || argv[1][0] < '2' || argv[1][0] > '4' || argv[1][1]) return 2;
+int main(int argc, char **argv) {{
+    if (argc != 3 || argv[1][0] < '1' || argv[1][0] > '8' || argv[1][1]) return 2;
     if (argv[2][0] < '0' || argv[2][0] >= argv[1][0] || argv[2][1]) return 2;
     size_t i = (size_t)(argv[2][0] - '0');
-    unsigned value = argv[1][0] == '2' ? pick2(i) : argv[1][0] == '3' ? pick(i) : pick4(i);
+    unsigned value;
+    switch (argv[1][0] - '0') {{
+{dispatch}
+    default: return 2;
+    }}
     if (argv[1][0] == '3' && fixed(i) != 20) return 1;
     printf("%u\\n", value);
     return 0;
-}
+}}
 ''')
     run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', 'pick.s', 'host.c', '-o', 'pick'], timeout=30)
     fmt = run(directory, 'format', ['/usr/bin/file', 'pick'])
     require('Mach-O 64-bit executable arm64' in fmt, 'wrong executable format')
     code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'pick'])
-    for name, values in [('pick2', (11, 22)), ('pick4', (0, 128, 255, 42)), ('pick', (10, 20, 37))]:
+    for name, values in PICKS.items():
         n = len(values)
         body = code.split(f'_{name}:\n', 1)[1].split('\n_', 1)[0]
         guard = re.search(rf'mov\s+x(\d+), #0x{n}\s+\w+\s+cmp\s+x0, x\1\s+'
@@ -360,7 +388,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='run the two- to four-byte runtime index exports')
+    examples.add_argument('--check-pick', action='store_true', help='run the one- to eight-byte runtime index exports')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -391,27 +419,7 @@ def main():
     if args.example:
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     if args.check_pick:
-        cases = [('pick', '''#[unsafe(no_mangle)]
-pub extern "C" fn pick2(i: usize) -> u8 {
-    let a: [u8; 2] = [11, 22];
-    a[i]
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn pick4(i: usize) -> u8 {
-    let a: [u8; 4] = [0, 128, 255, 42];
-    a[i]
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn pick(i: usize) -> u8 {
-    let a: [u8; 3] = [10, 20, 37];
-    a[i]
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn fixed(i: usize) -> u8 {
-    let a: [u8; 3] = [10, 20, 37];
-    a[1]
-}
-''', None)]
+        cases = [('pick', pick_source(), None)]
     for case, program, expected in cases:
         directory = output / case
         directory.mkdir()
