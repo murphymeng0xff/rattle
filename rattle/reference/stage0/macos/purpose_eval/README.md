@@ -111,3 +111,73 @@ and asset revision; encode each exact decoded input without implicit special
 tokens, and separately report any prompt/template/special-token overhead.
 Actual inference usage, cached-input usage, output tokens and reasoning-token
 usage remain unmeasured and must come from a separately authorized real run.
+
+## ID-keyed native replay follow-up
+
+Baseline: `c9cb026b779dde1e0f96e267d8403aaf009ebc10`. Execution model:
+`openai/gpt-6.1-sol`; the pre-work host check returned
+`AppleClamshellState = No`. This follow-up links the retained, previously
+validated ARM64 export into the small `native.c` transport and calls the
+existing `education` decision function. It does not regenerate Rattle/AnTT
+output or run earlier acceptance/proof suites. No model/API, business data,
+application integration, or external device is involved.
+
+`replay.py` reuses `score.py` for validation and reference-label accounting.
+Fixed prediction labels map to purposes independently of the reference label:
+allow -> 1, deny -> 2, pending -> 0. Sorted sample IDs determine transport
+order, and returned bytes are reattached to those same IDs. Reversing both
+case order and prediction insertion order is checked. The C host contains
+no policy branches: every complete pair calls the existing exported ABI
+`uint8_t education(uint8_t app, uint8_t purpose)` from `education.h`.
+
+### Minimal reproduction
+
+On an Apple Silicon macOS host with the existing Apple command-line tools,
+set `ASSEMBLY` to the retained validated `education/generated.s` and `SCRATCH`
+to an existing authorized temporary root. Each output directory must be new:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/purpose_eval/replay.py \
+  "$ASSEMBLY" "$SCRATCH/purpose-native-run1"
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/purpose_eval/replay.py \
+  "$ASSEMBLY" "$SCRATCH/purpose-native-run2"
+cmp "$SCRATCH/purpose-native-run1/report.json" "$SCRATCH/purpose-native-run2/report.json"
+```
+
+The driver pins assembly SHA-256
+`6e38420d8ea2c7687d637ed7a4fbfa9bd103567e4e8477d37d91a81362a6598b`
+and requires adjacent `main.rt` to match the current `education.rt` exactly.
+It verifies ARM64 Mach-O format, the defined `_education` symbol, a direct
+`bl _education`, and unchanged assembly/executable hashes. Lid checks run
+before and after native execution; the reused build helper monitors the lid
+while tools run. Reports contain source hashes and IDs, not local paths.
+Build products, disassembly and logs stay in the new scratch directory.
+The retained generated assembly is a local prerequisite, not a new tracked
+build artifact; absence of that artifact prevents this reproduction.
+
+### Separate results and boundaries
+
+* **Prediction versus reference annotation:** 8/16 exact matches; differences
+  E2, E3, N2, N3, M2, M3, U1, U3. False allow N2 is 1/4 clear negative cases;
+  false deny E2 is 1/4 clear positive cases. E3/N3 remain unresolved. M2/U1
+  are premature allows and M3/U3 premature denies on pending references.
+  As documented above, these reference annotations are proposed agent-reviewed
+  labels, not independently human-validated ground truth; human-label error
+  rates cannot be established from this fixture.
+* **Policy output versus input prediction:** 0/16 differences. All six pending
+  predictions remain native code 3 (pending), independently of the reference
+  annotation. Policy fidelity does not repair any prediction-label error.
+* **Eight ABI boundaries:** app 7 with purpose 0/1/2 returns 3/0/1;
+  purpose 3/255 returns 4 (unsupported). App 0 with purpose 0, app 9 with
+  purpose 1, and app 255 with purpose 255 return 2 (preserve). Preserve,
+  unsupported and pending remain separate; none becomes a product default.
+* Empty input makes no call/output; a truncated byte pair exits 5 without a
+  decision. Each replay also matches the saved reference scoring report.
+
+Two clean runs on 2026-12-26 passed all checks and produced byte-identical
+`report.json` files with SHA-256
+`cfe801a3b23215030f0101610d871d53fd3548e6082fe84c3b90b2855f9cd824`.
+This checks
+synthetic ID correlation and the existing native policy only: no classifier
+quality, independent human annotation, asynchronous timing, actual playback
+enforcement, or product default policy is established.
