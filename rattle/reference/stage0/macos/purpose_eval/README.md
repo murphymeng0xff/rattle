@@ -1,5 +1,8 @@
 # Offline synthetic purpose-classification scoring exercise
 
+For minimal opaque-ID classifier inputs, private scoring mappings, focused
+verification and per-request token accounting, see [Blind export](BLIND.md).
+
 ## Scope and provenance
 
 Baseline: `2cb6ab3e80bf11e53f35788c967bc059bd076445`.

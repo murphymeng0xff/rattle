@@ -27,7 +27,7 @@ def load(path):
     return json.loads(raw, object_pairs_hook=unique_object), hashlib.sha256(raw).hexdigest()
 
 
-def validate(cases, fixture):
+def validate_cases(cases):
     require(isinstance(cases, list) and cases, "cases must be a nonempty list")
     ids = set()
     for index, case in enumerate(cases):
@@ -47,6 +47,11 @@ def validate(cases, fixture):
             value = case.get(field)
             require(isinstance(value, str) and bool(value.strip()),
                     f"case {ident}: missing or invalid {field}")
+    return ids
+
+
+def validate(cases, fixture):
+    ids = validate_cases(cases)
     require(isinstance(fixture, dict), "predictions document must be an object")
     predictions = fixture.get("predictions")
     require(isinstance(predictions, dict), "missing or invalid predictions object")
