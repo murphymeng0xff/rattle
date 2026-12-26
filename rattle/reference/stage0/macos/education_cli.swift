@@ -97,6 +97,7 @@ func evaluate(_ video: Video, classifier: any TextClassifier) throws -> [String:
             "input_tokens": NSNull(), "output_tokens": NSNull()]
 }
 
+#if !APPROVAL_DEMO
 @main struct EducationCLI {
     static func main() {
         do {
@@ -144,3 +145,4 @@ func evaluate(_ video: Video, classifier: any TextClassifier) throws -> [String:
         }
     }
 }
+#endif

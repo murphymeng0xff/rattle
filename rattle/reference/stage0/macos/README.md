@@ -1113,6 +1113,88 @@ Build products, input fixtures, logs and evidence remain in authorized local
 scratch storage (`text-cli-d5a07-run1` and `text-cli-d5a07-acceptance`). No model
 network call, component installation, real device connection or proof was run.
 
+## Synthetic teacher approval and simulated playback permit
+
+Baseline: `835409770a43cba235da58be0d50c6ba8130943e`. A targeted review
+found the existing text CLI, serial/concurrent Replay and native full-width
+request matcher, but no teacher approval fixture in this directory.
+`education_approval.swift` reuses `OfflineSyntheticRules`, `Replay`,
+`Request.matches` and the existing native exports. `APPROVAL_DEMO` only selects
+the alternate executable entry point in `education_cli.swift`.
+
+Run the local, synthetic event workflow with existing Apple tools and a retained
+validated dual-export assembly (`education` and `replay_matches`):
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/education_approval.py" "$ASSEMBLY" "$SCRATCH/approval"
+"$SCRATCH/approval/native/education-swift" --synthetic-demo
+```
+
+The Python entry builds a Swift-matching control and a native-Rattle-matching
+host, runs the same 26 assertions and six JSON event snapshots on each, and
+requires their complete outputs to be identical. It refuses existing output
+directories and retains build logs, assembly/object/executable hashes, linked
+symbols, disassembly, host results and `comparison.json`. The native host must
+contain direct calls to both `_education` and `_replay_matches`.
+
+The **simulated** permit gate requires all of:
+
+* A request matching the current session, request number and video.
+* A completed classification whose unchanged native policy result is exactly 0.
+* An explicit approve decision from the trusted synthetic teacher fixture for
+  this current request. The first teacher decision wins.
+
+Classification results are suggestions, including when the underlying policy
+returns 0. They do not themselves create a simulated permit. Teacher rejection,
+awaiting approval, pending classification, stale approval after a switch or
+retry, wrong video, and mismatched full-width request IDs cannot produce a
+permit. Returning to the same video creates a new session. Native deny (1),
+preserve (2), and unsupported (4) remain non-permitting even with teacher
+approval. Both `play` and `retry` clear the teacher decision. Approval before
+classification is supported but remains non-permitting until classification
+completes with native allow.
+
+Teacher identity is **simulated by construction in a trusted test fixture**;
+there is no production authentication or caller-facing teacher-event protocol.
+The executable accepts only `--synthetic-demo`, not arbitrary approval JSON.
+Snapshots explicitly report `production_authentication: false` and
+`real_playback: false`. A permit is an inert process-local test value, not a
+credential, device capability, playback action, or reusable external token;
+the gate is queried again against current state for each simulated request.
+The existing text CLI's `decision: allow` remains a native classification-policy
+result, not a teacher-approved playback permit. This demo adds no real player.
+
+### Actual focused validation, 2026-12-26
+
+Configured model `openai/gpt-6.1-sol`; initial measured AppleClamshellState `No`.
+The retained assembly was
+`$SCRATCH/replay-compose.B3tQlZeX/check2/replay/generated.s`, SHA-256
+`005e6f344e7e1b4e60be75c80fa22c03142158b7f89f3d7fbf85fa37478f277c`.
+Here `$SCRATCH` is the authorized local directory
+`/var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode`.
+
+* `education-approval-1d183-run1`: both approval hosts passed 26 checks each,
+  with identical event snapshots and results; `comparison.json` retained.
+* `education-approval-1d183-replay`: existing `education_replay.py --native-match`
+  passed all 23 native replay checks using the same assembly.
+* `education-approval-1d183-cli`: existing CLI built and passed its three
+  synthetic checks; `education-approval-1d183-cli-tests` passed all 15 existing
+  process cases via `education_cli_test.py`.
+
+The native approval executable is directly runnable:
+
+```sh
+/var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/education-approval-1d183-run1/native/education-swift --synthetic-demo
+```
+
+Native approval executable SHA-256:
+`e8ea420144e9d9394ddfe996b40a069dcc8649a7281d804c508e2606f783eeb2`.
+This validation used synthetic text/events, existing tools, and retained assembly;
+it performed no model/API calls, installs, real-data/device/video operations,
+compiler rebuild, proof run, or cryptanalysis. Local build products and existing
+untracked workspace evidence are retained.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
