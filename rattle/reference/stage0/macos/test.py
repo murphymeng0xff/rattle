@@ -646,6 +646,8 @@ def main():
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
+    examples.add_argument('--emit-replay', dest='example', action='store_const', const='replay',
+                          help='emit the education policy and replay token matcher together')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -673,7 +675,11 @@ def main():
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
     )
-    if args.example:
+    if args.example == 'replay':
+        program = '\n'.join(Path(__file__).with_name(name).read_text()
+                            for name in ('education.rt', 'replay.rt'))
+        cases = [('replay', program, None)]
+    elif args.example:
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     if args.check_education_modules:
         sources = Path(__file__).with_name('education_modules')
@@ -712,7 +718,7 @@ def main():
                 rule.write_bytes((sources / rule.name).read_bytes())
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
-                                      exports=case in ('decision', 'education', 'education_index'))
+                                      exports=case in ('decision', 'education', 'education_index', 'replay'))
             (directory / 'generated.s').write_bytes(assembly.encode())
             continue
         if args.check_pick:

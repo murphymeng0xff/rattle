@@ -1,10 +1,19 @@
-// Swift owns event correlation only. The linked Rattle export owns purpose policy.
+// Swift owns playback state. Rattle supplies policy and optionally ID matching.
 // Tokens originate here and must be echoed by a synthetic classification event.
 // State access must be serial; education_concurrent.swift supplies actor isolation.
 struct Request: Equatable, Sendable {
     let session: UInt64
     let number: UInt64
     let video: String
+
+    func matches(_ incoming: Request) -> Bool {
+        #if NATIVE_REPLAY
+        return replay_matches(session, number, incoming.session, incoming.number) == 1
+            && video == incoming.video
+        #else
+        return self == incoming
+        #endif
+    }
 }
 
 struct Playback: Equatable, Sendable {
@@ -53,7 +62,7 @@ struct Replay {
 
     @discardableResult
     mutating func receive(_ token: Request, purpose: UInt8) -> Bool {
-        guard var playback = current, playback.request == token,
+        guard var playback = current, playback.request.matches(token),
               !playback.completed else { return false }
         // A pending notification is not a completed classification result.
         guard purpose != 0 else { return false }
@@ -90,8 +99,23 @@ struct Replay {
         check("initial-pending", replay.current?.result == 3 && replay.decisions == 0)
         let b = replay.play("synthetic-B")
         reject("late-A-while-B-pending", oldA, purpose: 2)
+        #if NATIVE_REPLAY
+        // Same pending B and single-field substitutions as ReplayModel.stale_examples.
+        reject("stale-session-only", Request(session: oldA.session, number: b.number,
+               video: b.video), purpose: 1)
+        reject("stale-number-only", Request(session: b.session, number: oldA.number,
+               video: b.video), purpose: 1)
+        reject("stale-video-only", Request(session: b.session, number: b.number,
+               video: oldA.video), purpose: 1)
+        let highBit: UInt64 = 1 << 63
+        reject("session-bit-63", Request(session: b.session ^ highBit, number: b.number,
+               video: b.video), purpose: 1)
+        reject("number-bit-63", Request(session: b.session, number: b.number ^ highBit,
+               video: b.video), purpose: 1)
+        #endif
         reject("pending-is-not-completion", b, purpose: 0)
-        check("current-B-allow", replay.receive(b, purpose: 1) && replay.current?.result == 0)
+        check("current-B-allow", replay.receive(b, purpose: 1) && replay.current?.result == 0 &&
+              replay.current?.completed == true && replay.policyCalls == 3 && replay.decisions == 1)
         reject("duplicate-B", b, purpose: 1)
         reject("conflicting-duplicate-B", b, purpose: 2)
         reject("late-A-after-B-decision", oldA, purpose: 2)

@@ -1,0 +1,6 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn replay_matches(session: u64, number: u64, incoming_session: u64, incoming_number: u64) -> u8 {
+    if session == incoming_session {
+        if number == incoming_number { 1 } else { 0 }
+    } else { 0 }
+}

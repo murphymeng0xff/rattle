@@ -1,5 +1,6 @@
 """Replay synthetic events using the existing same-process Swift/Rattle bridge."""
 
+import argparse
 from pathlib import Path
 import sys
 
@@ -8,7 +9,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from education_swift import run_host
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        raise SystemExit('usage: education_replay.py VALIDATED_GENERATED_ASSEMBLY NEW_OUTPUT_DIRECTORY')
-    run_host(sys.argv[1], sys.argv[2], 'education_replay.swift',
-             'synthetic replay checks=18 passed', swift_flags=('-parse-as-library',))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('assembly', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--native-match', action='store_true', help='use both --emit-replay exports')
+    args = parser.parse_args()
+    flags = ('-parse-as-library',)
+    if args.native_match:
+        flags += ('-D', 'NATIVE_REPLAY', '-Xcc', '-DNATIVE_REPLAY')
+    run_host(args.assembly, args.output, 'education_replay.swift',
+             f'synthetic replay checks={23 if args.native_match else 18} passed', swift_flags=flags,
+             extra_exports=('replay_matches',) if args.native_match else ())

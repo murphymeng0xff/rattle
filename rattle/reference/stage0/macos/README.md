@@ -720,6 +720,36 @@ token generation and overflow, and treats policy as a pure function. The Swift
 host calls the Rattle export; it neither runs this model nor has a checked
 equivalence to it. The theorem covers the specification only.
 
+### Native session and request matching
+
+Use the pinned Apple backend described above, the existing `ANTT` binary and
+a scratch directory with fresh output names. From the repository root:
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/dual" --emit-replay
+/usr/bin/python3 -I -B "$src/education_replay.py" --native-match \
+  "$SCRATCH/dual/replay/generated.s" "$SCRATCH/native"
+/usr/bin/otool -tvV "$SCRATCH/native/education.o"
+```
+
+`--emit-replay` combines the unchanged `education.rt` with [replay.rt](replay.rt)
+in one input. `--native-match` makes `Replay.receive` call `Request.matches`,
+which passes both full `UInt64` pairs to `replay_matches` and compares video
+strings in Swift. Swift still rejects completed requests and purpose zero before
+calling `education`. Without the flag the original single-export replay uses
+Swift equality (18 checks passed).
+
+The arm64 run passed 23 checks. The driver checked linked definitions and direct
+calls to both exports (`host-symbols.out`, `host-code.out`). The matcher used
+`cmp x0, x2` and `cmp x1, x3`. With A and B represented by video IDs 1 and 2,
+the three `stale_examples` substitutions and two additional bit-63 flips on
+B's session or request each preserved playback and both counters. Matching B
+with purpose 1 returned allow and advanced calls/decisions from 2/0 to 3/1,
+as in `current_emits` with `policy 7 1 = 0`. These are executable tests against
+the independent model. No checked refinement connects `stale_preserves` to
+the Rattle source, generated code, FFI or Swift state transition.
+
 ## Controlled concurrent synthetic replay
 
 The targeted survey at baseline `306d67dfe7bf68c3b6c904d9656d41f5ea7e59ed`

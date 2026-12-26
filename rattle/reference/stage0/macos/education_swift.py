@@ -17,7 +17,7 @@ def sha256(path):
 
 def run_host(assembly, output, host='education_swift.swift',
              expected='same-process cases=6 passed', extra_sources=(), swift_flags=(),
-             static_library=False, host_args=()):
+             static_library=False, host_args=(), extra_exports=()):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -62,9 +62,10 @@ def run_host(assembly, output, host='education_swift.swift',
     fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', 'education-swift'])
     pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
     symbols = pipeline.run(output, 'host-symbols', ['/usr/bin/nm', '-n', 'education-swift'])
-    pipeline.require(' T _education' in symbols, 'missing linked education definition')
     code = pipeline.run(output, 'host-code', ['/usr/bin/otool', '-tvV', 'education-swift'])
-    pipeline.require('\tbl\t_education' in code, 'missing direct call to education')
+    for name in ('education', *extra_exports):
+        pipeline.require(f' T _{name}\n' in symbols + '\n', f'missing linked {name} definition')
+        pipeline.require(f'\tbl\t_{name}\n' in code + '\n', f'missing direct call to {name}')
     before = sha256(output / 'education-swift')
     text = pipeline.run(output, 'host-results',
                         ['/usr/bin/arch', '-arm64', './education-swift', *host_args])
