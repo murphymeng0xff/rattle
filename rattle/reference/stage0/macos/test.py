@@ -615,12 +615,31 @@ def link_and_run(directory, assembly, expected):
     run(directory, 'run', ['/usr/bin/arch', '-arm64', './main'], timeout=5, expected=expected)
 
 
+def check_education_index(output):
+    clang = ['/usr/bin/clang', '-arch', 'arm64']
+    for name in ('education', 'education_index'):
+        directory = output / name
+        run(directory, 'assemble', clang + ['-c', 'generated.s', '-o', 'policy.o'])
+        layout = run(directory, 'sections', ['/usr/bin/size', '-m', 'policy.o'])
+        sections = re.findall(r'Section (.+): (\d+)', layout)
+        require(len(sections) == 1 and sections[0][0] == '(__TEXT, __text)', 'unexpected sections: ' + layout)
+        print(f'{name}: code={sections[0][1]} bytes data=0 bytes')
+    host = Path(__file__).resolve().with_name('education_bench.c')
+    run(output, 'link', clang + ['-O2', '-fno-lto', '-DCHECK_INDEX', str(host),
+        'education/policy.o', 'education_index/policy.o', '-o', 'compare'], timeout=30)
+    run(output, 'code', ['/usr/bin/otool', '-tvV', 'compare'])
+    result = run(output, 'pairs', ['/usr/bin/arch', '-arm64', './compare'])
+    require(result == 'pairs=65536 mismatches=0 histogram=1,1,65280,1,253', result)
+    print(result)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
+    examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -652,6 +671,9 @@ def main():
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     if args.check_pick:
         cases = [('pick', pick_source(), None)]
+    if args.check_education_index:
+        cases = [(name, Path(__file__).with_name(name + '.rt').read_text(), None)
+                 for name in ('education', 'education_index')]
     for case, program, expected in cases:
         directory = output / case
         directory.mkdir()
@@ -665,18 +687,20 @@ def main():
                        '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                        module, 'value'], cwd=root, timeout=180)
 
+        example = args.example or args.check_education_index
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
-                      *(['rattle/bootstrap/apple/core.rt'] if args.example or args.check_pick else []),
+                      *(['rattle/bootstrap/apple/core.rt'] if example or args.check_pick else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        if args.example:
+        if not example or case == 'education_index':
+            run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
+                str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+        if example:
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(),
-                                      exports=case in ('decision', 'education'))
+                                      exports=case in ('decision', 'education', 'education_index'))
             (directory / 'generated.s').write_bytes(assembly.encode())
-            return
-        run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
-            str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+            continue
         if args.check_pick:
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), exports=True)
             check_pick(directory, assembly)
@@ -688,6 +712,8 @@ def main():
             link_and_run(directory, assembly, expected)
         else:
             print(case, 'rejected', flush=True)
+    if args.check_education_index:
+        check_education_index(output)
 
 
 if __name__ == '__main__':

@@ -362,6 +362,33 @@ The binary hash is a local reproducibility observation, not a cross-toolchain
 promise. Local `bench-results.out` and `bench-code.out` preserve detailed evidence;
 logs contain paths and should remain local.
 
+## Indexed education policy versus branches
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/test.py \
+  --check-education-index "$ANTT" "$SCRATCH/education-index-run1"
+```
+
+Use a fresh output directory for each run. This builds the original `education.rt`
+as in `--emit-education` and applies the existing `--check-pick` storage patch
+only to the backend copy for `education_index.rt`. Only app 7 with purpose < 3
+indexes `[3, 0, 1]` (pending, allow, deny). Other purposes for app 7 return 4;
+all other apps return 2. `education_bench.c` with `CHECK_INDEX` compares the two
+Rattle exports in one ARM64 process, skipping the timing loop and C reference.
+Two fresh runs produced identical corresponding objects and executables:
+
+```text
+education: code=108 bytes data=0 bytes
+education_index: code=124 bytes data=0 bytes
+pairs=65536 mismatches=0 histogram=1,1,65280,1,253
+```
+
+`size -m` found only `(__TEXT, __text)` in each policy object, excluding the
+host and object headers. In `code.out` the indexed export checks the purpose,
+then guards the full `usize` with `cmp` and `b.lo` over `udf` before selection.
+The three entries become comparisons and immediates, adding 16 code bytes and
+no separate table.
+
 ## Swift macOS host with a minimal C ABI
 
 The targeted survey at baseline `ebcbb07a5e1b0425ba8932e79bffbf6a8a9dbb28`

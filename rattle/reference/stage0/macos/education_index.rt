@@ -1,0 +1,10 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn education_index(app: u8, purpose: u8) -> u8 {
+    if app == 7 {
+        if purpose < 3 {
+            let i: usize = purpose as usize;
+            let a: [u8; 3] = [3, 0, 1];
+            a[i]
+        } else { 4 }
+    } else { 2 }
+}

@@ -3,12 +3,17 @@
 #include <stdio.h>
 #include <time.h>
 
+static uint8_t apps[65536], purposes[65536];
 extern uint8_t education(uint8_t, uint8_t);
+#ifdef CHECK_INDEX
+extern uint8_t education_index(uint8_t, uint8_t);
+#define comparison education_index
+#else
 extern uint8_t education_c(uint8_t, uint8_t);
+#define comparison education_c
 typedef uint8_t (*policy)(uint8_t, uint8_t);
 static policy volatile selected;
 static volatile uint64_t sink;
-static uint8_t apps[65536], purposes[65536];
 
 static uint64_t now(void) {
     struct timespec t;
@@ -28,6 +33,7 @@ __attribute__((noinline)) static uint64_t batch(policy fn, unsigned rounds) {
     sink = sum;
     return sum;
 }
+#endif
 
 int main(void) {
     unsigned mismatches = 0;
@@ -36,7 +42,7 @@ int main(void) {
         apps[i] = (uint8_t)(i >> 8);
         purposes[i] = (uint8_t)i;
         uint8_t actual = education(apps[i], purposes[i]);
-        uint8_t expected = education_c(apps[i], purposes[i]);
+        uint8_t expected = comparison(apps[i], purposes[i]);
         if (actual != expected) ++mismatches;
         if (actual < 5) ++histogram[actual];
     }
@@ -44,6 +50,9 @@ int main(void) {
            ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n", mismatches,
            histogram[0], histogram[1], histogram[2], histogram[3], histogram[4]);
     if (mismatches) return 1;
+#ifdef CHECK_INDEX
+    return 0;
+#else
     if (batch(education, 16) != batch(education_c, 16)) return 2;
     for (unsigned sample = 0; sample < 12; ++sample) {
         for (unsigned position = 0; position < 2; ++position) {
@@ -59,4 +68,5 @@ int main(void) {
         }
     }
     return sink == 0;
+#endif
 }
