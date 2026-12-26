@@ -368,6 +368,21 @@ pub extern "C" fn triple_repeat_literal(x: u8, i: usize) -> u8 {
     let a: [u8; 3] = [x, 128, x];
     a[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn pick_quad(a: u8, b: u8, c: u8, d: u8, i: usize) -> u8 {
+    let bytes: [u8; 4] = [a, b, c, d];
+    bytes[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn quad_mixed(a: u8, b: u8, i: usize) -> u8 {
+    let bytes: [u8; 4] = [37, a, 128, b];
+    bytes[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn quad_repeat(a: u8, b: u8, i: usize) -> u8 {
+    let bytes: [u8; 4] = [a, b, a, b];
+    bytes[i]
+}
 '''
 
 
@@ -388,6 +403,9 @@ extern uint8_t triple_last(uint8_t x, uint8_t y, size_t i);
 extern uint8_t triple_edges(uint8_t x, size_t i);
 extern uint8_t triple_repeat(uint8_t x, uint8_t y, size_t i);
 extern uint8_t triple_repeat_literal(uint8_t x, size_t i);
+extern uint8_t pick_quad(uint8_t a, uint8_t b, uint8_t c, uint8_t d, size_t i);
+extern uint8_t quad_mixed(uint8_t a, uint8_t b, size_t i);
+extern uint8_t quad_repeat(uint8_t a, uint8_t b, size_t i);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
@@ -401,6 +419,14 @@ static int decimal(const char *s) {{
     return value;
 }}
 int main(int argc, char **argv) {{
+    if (argc == 6) {{
+        int a = decimal(argv[1]), b = decimal(argv[2]), c = decimal(argv[3]), d = decimal(argv[4]);
+        int i = decimal(argv[5]);
+        if (a < 0 || b < 0 || c < 0 || d < 0 || i < 0 || i >= 4) return 2;
+        printf("%u %u %u\\n", (unsigned)pick_quad(a, b, c, d, i),
+               (unsigned)quad_mixed(a, b, i), (unsigned)quad_repeat(a, b, i));
+        return 0;
+    }}
     if (argc == 5) {{
         if (strcmp(argv[1], "mixed") == 0) {{
             int x = decimal(argv[2]), y = decimal(argv[3]), i = decimal(argv[4]);
@@ -455,6 +481,18 @@ int main(int argc, char **argv) {{
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    check_guard('pick_quad', 4, 4)
+    check_guard('quad_mixed', 4, 2)
+    check_guard('quad_repeat', 4, 2)
+    for quad in ((0, 255, 7, 128), (201, 53, 255, 0)):
+        a, b, c, d = quad
+        for i, values in enumerate(zip(quad, (37, a, 128, b), (a, b, a, b))):
+            actual = run(directory, f'quad-{a}-{b}-{c}-{d}-{i}', ['./pick', *map(str, quad), str(i)])
+            require(actual == ' '.join(map(str, values)), f'quad{quad} at {i} returned {actual}')
+    run(directory, 'quad-host-reject', ['./pick', '0', '255', '7', '128', '4'], expected=2)
+    run(directory, 'quad-wide-reject', ['./pick', '0', '255', '7', '128', str(1 << 32)], expected=2)
+    run(directory, 'quad-byte-reject', ['./pick', '0', '255', '7', '256', '0'], expected=2)
 
     for name in ('triple_first', 'triple_middle', 'triple_last', 'triple_repeat'):
         check_guard(name, 3, 2)
@@ -533,7 +571,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and host byte pairs and triples')
+    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and 2-4 host bytes')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
