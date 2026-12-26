@@ -737,6 +737,115 @@ business data, APIs or models were connected. Logs, paths, module caches, object
 binaries and summaries stay in authorized local scratch storage; these hashes
 establish local repeatability rather than a cross-toolchain guarantee.
 
+## iOS Simulator arm64 object only (no SDK)
+
+At baseline `d3354e85c473990698d053b4af5313070ccca1f1`, the existing
+`--emit-education` command selects macOS and linked output. For a simulator
+**relocatable object**, use the same pinned PR #3 backend (`APPLE` above),
+the existing `education.rt`, and select `simulator` and `relocatable` before
+evaluation. Do not retarget previously generated macOS assembly as evidence
+of simulator lowering.
+
+Prerequisites are the already-local pinned source objects, a compatible native
+`ANTT`, Python 3.9+, and Apple clang/`file`/`otool`/`nm`. No iPhoneSimulator SDK
+is needed to assemble this self-contained, header-free export with `-c`.
+Run from the repository root with the lid open; set `ANTT` to the existing
+executable and `WORK` to a new, independent authorized scratch directory:
+
+```sh
+export WORK=$(mktemp -d "${TMPDIR%/}/opencode/ios-object.XXXXXXXX")
+/usr/bin/python3 - <<'PY'
+import hashlib, os, re, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path('rattle/reference/stage0/macos').resolve()))
+import test as p
+
+p.check_lid()
+d = Path(os.environ['WORK']).resolve(strict=True)
+antt = str(Path(os.environ['ANTT']).resolve(strict=True))
+assert not any(d.iterdir()), 'WORK must be empty'
+os.environ.update(TMPDIR=str(d), JOBS='1', RAYON_NUM_THREADS='1', OMP_NUM_THREADS='1')
+for key in list(os.environ):
+    if key.startswith('DYLD_'):
+        del os.environ[key]
+assert p.APPLE == 'ddc716f99270bf677b37b4ac7c32371ebed834c1'
+back = p.export(d, 'back', p.APPLE, [
+    'rattle/bootstrap/apple', 'rattle/logic/ownership',
+    'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port',
+    'rattle/antt/port', 'rattle/compiler/backend/refinement/behavior'])
+
+def nf(name, root, body):
+    body = body.replace('use mac\n', 'use simulator\n')
+    body = body.replace('use linked\n', 'use relocatable\n')
+    body = body.replace('lower_exports mac ', 'lower_exports simulator ')
+    body = body.replace('render_exports linked mac mir',
+                        'render_exports relocatable simulator mir')
+    assert 'lower_exports simulator ' in body
+    assert 'render_exports relocatable simulator mir' in body
+    module = 'src/Probe.antt'
+    (root / module).write_text(body)
+    return p.run(d, name, [antt, 'nf', '--whole', '-j', '1', '--step-limit',
+        '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
+        module, 'value'], cwd=root, timeout=180)
+
+source = Path(p.__file__).with_name('education.rt').read_bytes()
+asm = p.render_example(back / 'rattle/bootstrap/apple', nf, source, exports=True)
+(d / 'education.s').write_text(asm)
+p.check_lid()
+p.run(d, 'assemble', ['/usr/bin/clang', '-target', 'arm64-apple-ios14.0-simulator',
+    '-c', '-x', 'assembler', 'education.s', '-o', 'education.o'])
+for tag, args in [('file', ['file']), ('header', ['otool', '-hv']),
+                  ('load', ['otool', '-l']), ('symbols', ['nm', '-g'])]:
+    print(p.run(d, tag, ['/usr/bin/' + args[0], *args[1:], 'education.o']))
+header = (d / 'header.out').read_text()
+load = (d / 'load.out').read_text()
+symbols = (d / 'symbols.out').read_text()
+assert re.search(r'MH_MAGIC_64\s+ARM64\s+ALL\s+\S+\s+OBJECT\b', header)
+assert re.search(r'cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform 7\s+minos 14\.0\s+sdk n/a', load)
+assert re.search(r'^0+ T _education$', symbols, re.M)
+assert re.search(r'\bnundefsym 0\b', load)
+obj = (d / 'education.o').read_bytes()
+code = bytes(map(int, re.search(r'\.byte ([0-9,]+)', asm)[1].split(',')))
+size, offset = re.search(
+    r'sectname __text\s+segname __TEXT\s+addr \S+\s+size (\S+)\s+offset (\d+)', load).groups()
+assert len(code) == int(size, 16)
+assert code == obj[int(offset):int(offset) + len(code)]
+print('matching __text bytes:', len(code))
+print('object SHA-256:', hashlib.sha256(obj).hexdigest())
+p.check_lid()
+PY
+```
+
+The scratch parent must already exist and be authorized. This invokes only
+generation and object assembly, not the default regression or proof checks.
+The helper archives with lazy fetching disabled, and preserves the exported
+tree, generated probe, assembly, object and per-command evidence locally.
+
+### Observed object validation, 2026-12-26
+
+Actual model `openai/gpt-6.1-sol`; initial and final lid checks reported
+`AppleClamshellState = No`. With native AnTT and Apple clang 21.0.0,
+the retained earlier probe and an
+independent fresh run of this recipe produced an arm64 `MH_OBJECT`,
+`LC_BUILD_VERSION` platform **7 (iOS Simulator)**, minimum OS 14.0, `sdk n/a`,
+one globally defined `_education`, and zero undefined symbols. All 108 bytes of
+`__TEXT,__text` matched the renderer's `.byte` payload. Object SHA-256:
+`73916de399a572780c7d6a389989ea0c6d44b241117309d1d9b6f5019bea8820`.
+These checks distinguish a simulator object from a macOS or iOS-device object;
+architecture alone cannot do that. The hash is a local toolchain observation,
+not a portable reproducibility guarantee.
+
+**Neither linked nor run:** this object has no executable entry point or app
+bundle. Linking a simulator host requires an installed, selected Xcode with a
+compatible iPhoneSimulator SDK and its libraries/frameworks, an arm64 simulator
+target, and a host that calls the C-compatible `education` export. Running that
+host requires `xcrun simctl` from Xcode, an installed compatible iOS Simulator
+runtime and an available/booted simulator device (plus a valid simulator app
+bundle for an app launch). Command Line Tools alone and a macOS SDK do not
+establish these prerequisites. No SDK link, simulator launch, real-device
+connection, or toolchain installation was performed for this object check.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
