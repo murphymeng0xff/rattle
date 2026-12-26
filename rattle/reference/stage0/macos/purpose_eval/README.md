@@ -316,3 +316,56 @@ This checks
 synthetic ID correlation and the existing native policy only: no classifier
 quality, independent human annotation, asynchronous timing, actual playback
 enforcement, or product default policy is established.
+
+## Fresh external-CLI and same-binary validation
+
+Baseline: `4d4751fd340bbb3d96436e44b883c3910b1dd857`, checked on 2026-12-26
+with configured execution model `openai/gpt-6.1-sol` and
+`AppleClamshellState = No`. Two fresh generation trees passed the focused
+check below. No integration or policy defect was found; the addition is a
+reproducible validation driver, with no scorer, replay or generator changes.
+
+Set `ANTT` to the existing native executable and `SCRATCH` to an existing
+authorized temporary root. Choose output names that do not already exist:
+
+```sh
+src=rattle/reference/stage0/macos
+for run in external-cli-fresh1 external-cli-fresh2; do
+  /usr/bin/python3 -I -B "$src/test.py" --emit-education \
+    "$ANTT" "$SCRATCH/$run" || break
+  /usr/bin/python3 -I -B "$src/purpose_eval/check_external_native.py" \
+    "$SCRATCH/$run/education/generated.s" "$SCRATCH/$run/verification" || break
+done
+cmp "$SCRATCH/external-cli-fresh1/verification/external1/report.json" \
+    "$SCRATCH/external-cli-fresh2/verification/external1/report.json"
+```
+
+The driver reuses the saved scoring check, focused offline checks and actual
+`replay.py --predictions` CLI. It writes a separate synthetic prediction file:
+E1 is allow, N1 is deny, and all other IDs are pending. It executes the external
+CLI twice, checks identical reports and compares their scoring with the actual
+`score.py --predictions` output. It then sends both original and replacement
+predictions through **one unchanged native executable**, using the existing
+ID-keyed replay adapter. Native outputs change exactly at E2, E4, M2, M3, N2,
+N4, U1 and U3; policy mismatches are 0/16 for both inputs, and pending is
+preserved at 6/6 and 14/14 respectively. The repeated external reports have
+SHA-256 `49dd0079abe9fe1c2c30e71ce39e857c718237646071cc0ccaf4f8c244c4c007`.
+The checked executable hash was
+`330e82f5ce3b6c8a3abeab081658f92bd328d62b84b06722c10188808ea9f39b`;
+linker/toolchain differences can change that hash, so it is recorded rather
+than used as a cross-host pin. The existing assembly pin remains enforced.
+
+Eight additional CLI rejection checks cover duplicate JSON IDs, missing IDs,
+malformed JSON and a null label through both scoring and replay. Replay is
+given a nonexistent assembly path and must exit 2 without creating its output
+directory: rejection therefore precedes assembly access, compilation and policy
+execution. Existing focused checks cover other enum/type/field/ID failures.
+Each native CLI replay also retains the eight ABI boundaries, ID-order checks,
+empty/truncated transport checks and lid checks. Reports, synthetic replacements,
+diagnostics and native products stay in scratch; an interrupted run is retained
+and requires a new output name when retried.
+
+This demonstrates deterministic synthetic transport and policy fidelity only.
+It does not measure a classifier, annotation correctness, model/API behavior,
+business data, real devices or playback enforcement. Generation uses only the
+existing emit entry; no old acceptance or proof suite is run.
