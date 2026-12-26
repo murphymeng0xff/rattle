@@ -13,10 +13,11 @@ from RattleReference.Encoding.BuiltIn use Definition
 from RattleReference.Prelude use Text, text
 from RattleTrees.Proofs.Tree use root-node, pure-bind, bind_assoc
 from ReplayModel use id_byte
+use ReplayModel as R
 from native.Bool use eqb
 from native.Nat use mod-eq_of_lt
 from std.Bool use cond, ◌&&◌
-from std.Logic use ◌↔◌
+from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌, inl, inr
 from std.Path use refl, ◌≡◌
 
 -- The driver inserts the entire accepted payload of lower_exports, including both definitions.
@@ -57,3 +58,26 @@ correct s n t m bs bn bt bm = rw (spec s n t m) (
       fits_word u64 bs, fits_word u64 bn, fits_word u64 bt, fits_word u64 bm,
       mod-eq_of_lt bs, mod-eq_of_lt bn, mod-eq_of_lt bt, mod-eq_of_lt bm,
       positive_test eqb s t (a tt), a tt)))
+
+-- Both conclusions use the same byte, for the current request and the incoming token.
+stale_replay : (policy : R.Policy) (state : R.State) (r t : R.Request)
+  (purpose app : ℕ) (done : R.Bool) (old : ℕ) →
+  state.current ≡ R.playing r app done old →
+  r.session < 2 ^ 64 → r.number < 2 ^ 64 → t.session < 2 ^ 64 → t.number < 2 ^ 64 →
+  (r.session ≢ t.session) ⊎ (r.number ≢ t.number) →
+  (run r.session r.number t.session t.number ≡ std.Option.some (int u8 (pos 0))) ×
+  (R.receive policy state t purpose ≡ (state, R.silent))
+stale_replay policy state r t purpose app done old active bs bn bt bm mismatch =
+  let rejected : id_byte r.session r.number t.session t.number ≡ 0 =
+    rw (spec r.session r.number t.session t.number) (elim mismatch [
+      inl different ↦ grind_qf | inr different ↦ grind_qf ]) in
+  (rw (correct r.session r.number t.session t.number bs bn bt bm, rejected) refl,
+   R.rejected_ids policy state r t purpose app done old active rejected)
+
+current_replay : (policy : R.Policy) →
+  let state : R.State = record { current = R.playing R.b 7 R.false 3; policyCalls = 2; decisions = 0 } in
+  (run R.b.session R.b.number R.b.session R.b.number ≡ std.Option.some (int u8 (pos 1))) ×
+  (R.receive policy state R.b 1 ≡
+    (record { current = R.playing R.b 7 R.true (policy 7 1); policyCalls = 3; decisions = 1 },
+     R.emit (policy 7 1)))
+current_replay policy = (correct 2 2 2 2 omega omega omega omega, R.current_emits policy)

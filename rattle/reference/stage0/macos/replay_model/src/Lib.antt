@@ -10,29 +10,29 @@ abbrev ◌≡◌ : {A : Type 0} → A → A → Type 0
 abbrev refl : {A : Type 0} {x : A} → x ≡ x
 refl {x = x} = λ _. x
 
-data Bool : Type 0 where
+pub data Bool : Type 0 where
   false : Bool
   true : Bool
 
-record Request : Type 0 where
-  session : ℕ
-  number : ℕ
-  video : ℕ
+pub record Request : Type 0 where
+  pub session : ℕ
+  pub number : ℕ
+  pub video : ℕ
 
-data Playback : Type 0 where
+pub data Playback : Type 0 where
   idle : Playback
   playing : (request : Request) (app : ℕ) (completed : Bool) (result : ℕ) → Playback
 
-record State : Type 0 where
-  current : Playback
-  policyCalls : ℕ
-  decisions : ℕ
+pub record State : Type 0 where
+  pub current : Playback
+  pub policyCalls : ℕ
+  pub decisions : ℕ
 
-data Output : Type 0 where
+pub data Output : Type 0 where
   silent : Output
   emit : ℕ → Output
 
-abbrev Policy : Type 0
+abbrev pub Policy : Type 0
 Policy = ℕ → ℕ → ℕ
 
 -- The two numeric comparisons implemented by the Rattle export.
@@ -58,7 +58,7 @@ finish policy s (playing r app false old) (suc p) =
   (record { current = playing r app true d; policyCalls = suc s.policyCalls;
             decisions = suc s.decisions }, emit d)
 
-receive : Policy → State → Request → ℕ → State × Output
+pub receive : Policy → State → Request → ℕ → State × Output
 receive policy s t purpose = elim (matches s.current t) [
   false ↦ (s, silent) | true ↦ finish policy s s.current purpose ]
 
@@ -67,7 +67,15 @@ stale_preserves : (policy : Policy) (s : State) (t : Request) (purpose : ℕ) �
 unfolding receive
 stale_preserves policy s t purpose stale = rw stale
 
-abbrev b : Request
+pub rejected_ids : (policy : Policy) (state : State) (r t : Request) (purpose app : ℕ)
+  (done : Bool) (old : ℕ) → state.current ≡ playing r app done old →
+  id_byte r.session r.number t.session t.number ≡ 0 →
+  receive policy state t purpose ≡ (state, silent)
+unfolding matches
+rejected_ids policy state r t purpose app done old active rejected =
+  stale_preserves policy state t purpose (rw (active, rejected) refl)
+
+abbrev pub b : Request
 b = record { session = 2; number = 2; video = 2 }
 
 -- Change one field at a time, including a superseded request in the same session.
@@ -80,7 +88,7 @@ unfolding matches
 stale_examples = (refl, refl, refl)
 
 -- Current B, purpose 1: the policy result is both stored and emitted.
-current_emits : (policy : Policy) →
+pub current_emits : (policy : Policy) →
   let s : State = record { current = playing b 7 false 3; policyCalls = 2; decisions = 0 } in
   receive policy s b 1 ≡
     (record { current = playing b 7 true (policy 7 1); policyCalls = 3; decisions = 1 }, emit (policy 7 1))

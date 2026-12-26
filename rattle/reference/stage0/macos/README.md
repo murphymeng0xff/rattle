@@ -707,7 +707,7 @@ From the repository root, with `ANTT` pointing to the existing checker:
 ```
 
 This checks just [one module](replay_model/src/Lib.antt) with the native `nat`
-extension (16 declarations admitted, zero rejected, zero holes). `stale_preserves`
+extension (17 declarations admitted, zero rejected, zero holes). `stale_preserves`
 states that for any policy, state, token and purpose, a missing playback or a
 token mismatch returns the identical state, including both counters, and
 `silent`. `stale_examples` checks session, request number and video mismatches
@@ -764,7 +764,7 @@ retains the normal form in `Lower.out` and inserts the complete `accepted`
 payload into [ReplayMir.antt.in](ReplayMir.antt.in). The renderer and theorem
 use that same `mir`. The `exports` equality checks that `replay_matches` is
 entry 39. `ReplayMir.log` records a separate `antt check --no-cache` of
-`back/rattle/bootstrap/apple/src/Probe.antt` (7 declarations admitted, zero
+`back/rattle/bootstrap/apple/src/Probe.antt` (9 declarations admitted, zero
 rejected, zero holes; native `nat`, `char`, `string`).
 
 For all four inputs below 2^64, `correct` proves that `Darwin.pure_run` on
@@ -774,6 +774,20 @@ is 1 exactly when both session and request number agree, and 0 otherwise.
 The theorem starts at the concrete MIR. Source lowering and reinsertion are
 build steps; the proof does not cover video equality, Swift, FFI, the policy
 or ARM64 execution.
+
+The same check includes `stale_replay`. For any active playback and incoming
+request with 64-bit IDs, a different session or request number implies both
+that the concrete MIR returns `u8` zero and that the modeled `receive` returns
+the original state and `silent`. Both conclusions use the same `id_byte = 0`
+fact. `rejected_ids` reduces the model's full match to false regardless of
+video IDs, then applies `stale_preserves`. Policy, purpose, completion status,
+prior result and counters are arbitrary. As a positive control, `current_replay`
+pairs MIR result 1 for matching B with `current_emits` for purpose 1.
+
+This composition assumes the host passes the current and incoming IDs in
+order, interprets the returned byte correctly, compares videos consistently
+with the modeled IDs, and serializes policy calls and updates as modeled.
+It does not verify that Swift implements those steps.
 
 At `176c64dac8cf5e7102ecdb03886d26234dae5283` the two runs had identical
 `Lower.out` (SHA-256 `3ef6eefe5305568ad4ec44d423f10b30f268fee3c3a9f86d00a4860ed43e4395`).
