@@ -111,6 +111,41 @@ Both clang and the executable exited 0 without output; the shell printed
 resolved the fixed inputs during generation. This checks three examples,
 not runtime input handling or a proof for every ID.
 
+## Runtime allowlist example
+
+The pinned PR #3 Darwin core and syscall table expose only `getpid`, `write`
+and `close`. Use `lower_exports mac` and `render_exports linked mac` to export
+[`decision.rt`](decision.rt) as `uint8_t decision(uint8_t)`. The C entry point
+in [`caller.c`](caller.c) reads exactly one raw byte (0 through 255) from stdin
+followed by EOF and returns the Rattle result. Empty input, extra bytes
+(including a trailing newline) or a read error return 3. ASCII `7` is ID 55.
+
+From the repository root with the prerequisites above, generate and link once:
+
+```sh
+src=rattle/reference/stage0/macos
+work=$(mktemp -d "$TMPDIR/decision.XXXXXX")
+python3 -I "$src/test.py" --emit-decision "$ANTT" "$work/results"
+TMPDIR="$work" clang -arch arm64 "$src/caller.c" "$work/results/decision/generated.s" -o "$work/main"
+otool -tvV "$work/main"
+```
+
+`_main` calls `_decision`, which compares the incoming `w0` against 7 and 9
+and branches at runtime. Check the same executable for allow (0), explicit
+deny (1), default deny (2) and malformed input (3):
+
+```sh
+python3 -I - "$work/main" <<'PY'
+import subprocess, sys
+for data, expected in [(bytes([7]), 0), (bytes([9]), 1), (bytes([42]), 2),
+                       (b'', 3), (b'\x07\n', 3), (b'7', 2), (b'\x00', 2), (b'\xff', 2)]:
+    p = subprocess.run(['/usr/bin/arch', '-arm64', sys.argv[1]], input=data,
+                       capture_output=True, timeout=5)
+    print(list(data), p.returncode)
+    assert p.returncode == expected and not p.stdout and not p.stderr
+PY
+```
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

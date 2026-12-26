@@ -260,7 +260,7 @@ from RattleApple use lower_main, render_main
         require(rendered == 'std.Option.none', 'expected rejection; see Probe.out')
         return None
     match = re.fullmatch(r'std\.Option\.some \((.*)\)', rendered)
-    require(match, 'unexpected render_main result; see Probe.out')
+    require(match, 'unexpected renderer result; see Probe.out')
     assembly, _ = json.loads('[' + match[1] + ']')
     return assembly
 
@@ -278,14 +278,18 @@ value = render_main mac mir
 ''', reject)
 
 
-def render_example(apple, nf, source):
+def render_example(apple, nf, source, *, exports=False):
     core = (apple / 'core.rt').read_bytes()
+    lower = 'lower_exports' if exports else 'lower_main'
+    render = 'render_exports linked' if exports else 'render_main'
     return probe(apple, nf, f'''
+from RattleApple use lower_exports, render_exports
+from RattleApple.MachO use linked
 from RattleReference.Prelude use accepted, refused
 
 value : Option (String × String)
-value = elim (lower_main mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
-  | accepted mir ↦ render_main mac mir
+value = elim ({lower} mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
+  | accepted mir ↦ {render} mac mir
   | refused _ ↦ none
 ]
 ''')
@@ -321,7 +325,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    for name in ('stdout', 'allowlist'):
+    for name in ('stdout', 'allowlist', 'decision'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args()
@@ -369,7 +373,8 @@ def main():
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
         if args.example:
-            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes())
+            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(),
+                                      exports=case == 'decision')
             (directory / 'generated.s').write_bytes(assembly.encode())
             return
         front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])

@@ -1,0 +1,4 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn decision(id: u8) -> u8 {
+    if id == 7 { 0 } else if id == 9 { 1 } else { 2 }
+}
