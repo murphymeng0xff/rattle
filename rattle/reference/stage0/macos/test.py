@@ -358,6 +358,16 @@ pub extern "C" fn triple_edges(x: u8, i: usize) -> u8 {
     let a: [u8; 3] = [1, x, 254];
     a[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_repeat(x: u8, y: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [x, y, x];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_repeat_literal(x: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [x, 128, x];
+    a[i]
+}
 '''
 
 
@@ -376,6 +386,8 @@ extern uint8_t triple_first(uint8_t x, uint8_t y, size_t i);
 extern uint8_t triple_middle(uint8_t x, uint8_t y, size_t i);
 extern uint8_t triple_last(uint8_t x, uint8_t y, size_t i);
 extern uint8_t triple_edges(uint8_t x, size_t i);
+extern uint8_t triple_repeat(uint8_t x, uint8_t y, size_t i);
+extern uint8_t triple_repeat_literal(uint8_t x, size_t i);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
@@ -393,8 +405,9 @@ int main(int argc, char **argv) {{
         if (strcmp(argv[1], "mixed") == 0) {{
             int x = decimal(argv[2]), y = decimal(argv[3]), i = decimal(argv[4]);
             if (x < 0 || y < 0 || i < 0 || i >= 3) return 2;
-            printf("%u %u %u %u\\n", (unsigned)triple_first(x, y, i), (unsigned)triple_middle(x, y, i),
-                   (unsigned)triple_last(x, y, i), (unsigned)triple_edges(x, i));
+            printf("%u %u %u %u %u %u\\n", (unsigned)triple_first(x, y, i), (unsigned)triple_middle(x, y, i),
+                   (unsigned)triple_last(x, y, i), (unsigned)triple_edges(x, i),
+                   (unsigned)triple_repeat(x, y, i), (unsigned)triple_repeat_literal(x, i));
             return 0;
         }}
         int x = decimal(argv[1]), y = decimal(argv[2]), z = decimal(argv[3]), i = decimal(argv[4]);
@@ -443,11 +456,12 @@ int main(int argc, char **argv) {{
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
 
-    for name in ('triple_first', 'triple_middle', 'triple_last'):
+    for name in ('triple_first', 'triple_middle', 'triple_last', 'triple_repeat'):
         check_guard(name, 3, 2)
     check_guard('triple_edges', 3, 1)
-    for x, y in ((0, 255), (255, 0)):
-        triples = ((37, x, y), (x, 128, y), (x, y, 7), (1, x, 254))
+    check_guard('triple_repeat_literal', 3, 1)
+    for x, y in ((0, 255), (255, 0), (53, 201)):
+        triples = ((37, x, y), (x, 128, y), (x, y, 7), (1, x, 254), (x, y, x), (x, 128, x))
         for i, values in enumerate(zip(*triples)):
             actual = run(directory, f'mixed-triple-{x}-{y}-{i}', ['./pick', 'mixed', str(x), str(y), str(i)])
             require(actual == ' '.join(map(str, values)), f'mixed triple({x}, {y}, {i}) returned {actual}')

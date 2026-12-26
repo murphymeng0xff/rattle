@@ -35,7 +35,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1586,248 @@
+@@ -1560,3 +1586,245 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -86,10 +86,6 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  abbrev read_byte : PrivateEnv → Local → Option ℕ
 +  read_byte env id = elim (env id) [ some (byte_value n) ↦ some n | _ ↦ none ]
 +
-+  abbrev same_reg : ByteSource → ByteSource → Bool
-+  same_reg (register_byte a) (register_byte b) = eqb a b
-+  same_reg _ _ = false
-+
 +  abbrev byte_source : PrivateEnv → Local → Option ByteSource
 +  byte_source env id = elim (env id) [
 +      some (byte_value n) ↦ some (immediate_byte n)
@@ -134,7 +130,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            a ← byte_source env x
 +            b ← byte_source env y
 +            c ← byte_source env z
-+            only_if (not (same_reg a b || same_reg a c || same_reg b c)) (byte_triple i a b c)
++            -- Sources are read-only until a branch selects one, so they may alias.
++            some (byte_triple i a b c)
 +        | _ ↦ none ] ]
 +  private_rhs _ env (Rvalue.load (deref (copy p) ty)) = do
 +    ptr ← env p
@@ -284,7 +281,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +1860,18 @@
+@@ -1589,3 +1857,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -303,7 +300,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1883,22 @@
+@@ -1597,2 +1880,22 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt

@@ -955,10 +955,12 @@ the selected register or immediate without materializing the array.
 `pick_triple(x: u8, y: u8, z: u8, i: usize)` selects from three distinct
 byte registers after checking `x3` against 3. The host checks all three
 indices for `(0, 128, 255)` and `(255, 7, 0)` in the same executable.
-For `(x, y)` equal to `(0, 255)` and `(255, 0)`, it also checks every index
-of `[37, x, y]`, `[x, 128, y]`, `[x, y, 7]` and `[1, x, 254]`. The guard
-uses `x2` for two byte parameters and `x1` for one. Triples still require
-distinct register sources. Larger arrays containing registers remain unsupported.
+For `(x, y)` equal to `(0, 255)`, `(255, 0)` and `(53, 201)`, it also checks
+every index of `[37, x, y]`, `[x, 128, y]`, `[x, y, 7]` and `[1, x, 254]`.
+The repeated sources in `[x, y, x]` and `[x, 128, x]` check that both outer
+indices return the original `x` even though `w0` also holds the result.
+The guard uses `x2` for two byte parameters and `x1` for one. Larger arrays
+containing registers remain unsupported.
 
 For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
 188 bytes of code respectively, with no separate read-only data. The two
