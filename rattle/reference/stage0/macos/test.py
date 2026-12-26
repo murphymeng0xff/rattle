@@ -318,7 +318,12 @@ pub extern "C" fn {name}(i: usize) -> u8 {{
 }}
 '''
     dynamic = ''.join(export_pick(name, values, 'i') for name, values in PICKS.items())
-    return dynamic + export_pick('fixed', PICKS['pick'], 1)
+    return dynamic + export_pick('fixed', PICKS['pick'], 1) + '''#[unsafe(no_mangle)]
+pub extern "C" fn pick_pair(x: u8, y: u8, i: usize) -> u8 {
+    let a: [u8; 2] = [x, y];
+    a[i]
+}
+'''
 
 
 def check_pick(directory, assembly):
@@ -329,13 +334,24 @@ def check_pick(directory, assembly):
 #include <stdio.h>
 {declarations}
 extern uint8_t fixed(size_t i);
+extern uint8_t pick_pair(uint8_t x, uint8_t y, size_t i);
 static int decimal(const char *s) {{
-    if (s[0] < '0' || s[0] > '9') return -1;
-    if (!s[1]) return s[0] - '0';
-    if (s[0] == '0' || s[1] < '0' || s[1] > '9' || s[2]) return -1;
-    return 10 * (s[0] - '0') + (s[1] - '0');
+    if (!*s || (*s == '0' && s[1])) return -1;
+    int value = 0;
+    for (; *s; ++s) {{
+        if (*s < '0' || *s > '9') return -1;
+        value = value * 10 + (*s - '0');
+        if (value > 255) return -1;
+    }}
+    return value;
 }}
 int main(int argc, char **argv) {{
+    if (argc == 4) {{
+        int x = decimal(argv[1]), y = decimal(argv[2]), i = decimal(argv[3]);
+        if (x < 0 || y < 0 || i < 0 || i >= 2) return 2;
+        printf("%u\\n", (unsigned)pick_pair(x, y, i));
+        return 0;
+    }}
     if (argc != 3) return 2;
     int n = decimal(argv[1]), i = decimal(argv[2]);
     if (i < 0 || i >= n) return 2;
@@ -353,17 +369,29 @@ int main(int argc, char **argv) {{
     fmt = run(directory, 'format', ['/usr/bin/file', 'pick'])
     require('Mach-O 64-bit executable arm64' in fmt, 'wrong executable format')
     code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'pick'])
-    for name, values in PICKS.items():
-        n = len(values)
+
+    def check_guard(name, n, index_reg):
         body = code.split(f'_{name}:\n', 1)[1].split('\n_', 1)[0]
         emitted = assembly.split(f'_{name}:\n.byte ', 1)[1].splitlines()[0]
         size = len(bytes(map(int, emitted.split(','))))
         require(size == 4 * len(body.splitlines()), f'{name}: linked size differs from assembly')
         print(f'{name}: {size} bytes', flush=True)
-        guard = re.search(rf'mov\s+x(\d+), #0x{n:x}\s+\w+\s+cmp\s+x0, x\1\s+'
+        guard = re.search(rf'mov\s+x(\d+), #0x{n:x}\s+\w+\s+cmp\s+x{index_reg}, x\1\s+'
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    check_guard('pick_pair', 2, 2)
+    for x, y in ((10, 20), (255, 0), (0, 255), (128, 1)):
+        for i, expected in enumerate((x, y)):
+            actual = run(directory, f'pair-{x}-{y}-{i}', ['./pick', str(x), str(y), str(i)])
+            require(actual == str(expected), f'pick_pair({x}, {y}, {i}) returned {actual}')
+    run(directory, 'pair-host-reject', ['./pick', '10', '20', '2'], expected=2)
+    run(directory, 'pair-wide-reject', ['./pick', '10', '20', str(1 << 32)], expected=2)
+    run(directory, 'pair-byte-reject', ['./pick', '256', '20', '0'], expected=2)
+    for name, values in PICKS.items():
+        n = len(values)
+        check_guard(name, n, 0)
         for i, expected in enumerate(values):
             actual = run(directory, f'{name}-{i}', ['./pick', str(n), str(i)])
             require(actual == str(expected), f'{name}({i}) returned {actual}')
@@ -400,7 +428,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='run runtime index exports for lengths 1-8, 16 and 32')
+    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and a host byte pair')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')

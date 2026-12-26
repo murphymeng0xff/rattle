@@ -944,6 +944,13 @@ length, then selects immediates without reading array memory. Lengths 1 through
 64-bit word. A variable right shift by `(8 * i) modulo 64` and `uxtb` extract
 the byte. The full index is checked before either shift.
 
+The same executable calls `pick_pair(x: u8, y: u8, i: usize)` with four host
+byte pairs, including `(0, 255)` and `(255, 0)`, at both valid indices. This
+path accepts exactly two live `u8` registers for `[x, y]`. After checking the
+full index in `x2` against 2, it returns the first or second register without
+materializing the array. Mixed register/literal pairs and larger arrays of
+registers remain unsupported.
+
 For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
 188 bytes of code respectively, with no separate read-only data. The two
 longer functions previously used 384 and 768 bytes. The test compares emitted
