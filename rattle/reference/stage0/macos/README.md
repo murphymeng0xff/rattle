@@ -1669,6 +1669,95 @@ explicit launch. This is a local service-process restore test in Orca Chromium,
 not an iPad, OS or browser reboot test. No installation, real data/media,
 account, external API, device, proof or cryptanalysis was involved.
 
+### Synthetic student and teacher views
+
+Baseline: `de5dbc188b6093c6377d81fb6ff1086ae34bcf83`.
+The existing page now has two clearly labeled, accessible navigation links:
+`/#student` (the default view) and `/#teacher`. This is **only a synthetic local
+role demonstration**: anyone can switch views, and no real authentication,
+teacher-identity check, account model or multi-student isolation is provided.
+The disclaimer is visible in both views. Only the HTML page changes; Python,
+Swift, content persistence and all native Rattle permit paths remain unchanged.
+
+* The student view submits exact synthetic samples, selects the shared active
+  queue item, reads its state, and plays only when its existing native permit
+  is established. It does not display teacher decision controls.
+* The teacher view shows pending counts and all queue states, generates the
+  existing offline suggestion and supplies approve/reject/revoke fixture
+  events. Its review selection is local to that browser page and does not
+  change the student's shared active selection. It never loads media, even
+  when the shared active item is permitted.
+* Both views poll shared state every 500 ms, including when no media is loaded,
+  so a teacher sees new submissions and a student sees a teacher decision.
+  Queue options and live detail content are rebuilt only on relevant changes;
+  ordinary state polls do not replace an unchanged dropdown or repeatedly
+  announce the same detail content. User actions arriving during a background
+  state fetch retain their target for the following event.
+
+Switching the student's request still clears the old player before selecting
+the new item. Switching the same page from student to teacher also clears its
+player; returning to student can play only under the retained current native
+permit. Rejecting B leaves A's approval intact, and teacher review of A while
+the student has B selected does not start A. These are display/workflow roles,
+not server-side authorization boundaries. All student tabs still share the
+existing single active selection; teacher review is not a second playback
+selection.
+
+Acceptance used a fresh authorized scratch checkout, the existing validated
+`education-persist-7585e5-build/education-swift` binary and original silent MP4,
+and one Orca-managed keep-open service on `127.0.0.1:8770`. The existing
+`8765`–`8769` previews, files and states were preserved. Configured model:
+`openai/gpt-6.1-sol`; initial measured AppleClamshellState: `No`. No installation,
+real account/media/device, external API, proof or cryptanalysis was involved.
+
+Two separate tabs in a new isolated Orca browser profile were operated using
+normal submit, selection, suggestion, approve/reject and navigation clicks:
+
+1. Student submitted A; teacher saw one pending item without a page reload.
+   Suggestion alone produced policy allow but no permit, no source and zero
+   media reads in the student tab.
+2. Teacher approved A; the student tab played (`1.1217` → `1.4238` seconds,
+   34 decoded frames, `paused=false`, `readyState=4`). The teacher tab retained
+   no source, `readyState=0` and zero media resource requests.
+3. Student submitted B; the old A player was paused and the new element had
+   empty source, time 0, `readyState=0` and zero buffered ranges. Teacher
+   suggested and rejected B; student saw rejection and no playback while A's
+   approval remained intact.
+4. Teacher review of A left the student's active B selection unchanged.
+   Student then selected A and played (`0.2766` → `0.5783`, 15 frames), leaving
+   B rejected. Clicking the role navigation to teacher cleared the local
+   player and set `aria-current="page"`; returning to student retained the
+   original queue decisions and native permit requirement.
+
+Desktop checks at **1280×900** used the DOM, accessibility trees and viewport
+geometry: correct visible controls/labels for each role, active navigation and
+no horizontal overflow or out-of-viewport controls. Narrow-screen checks at
+**390×844 CSS pixels** used normal submission/approval/rejection/selection
+operations, DOM/accessibility information, geometry checks and visual review
+of the two authorized narrow-view screenshots. Both views had document width
+390 with no overflowing controls; teacher buttons wrapped and request details
+wrapped instead of widening the page. Desktop screenshots were not visually
+reviewed. This is viewport testing in the existing Orca Chromium browser,
+not a physical phone/tablet or mobile-browser test.
+
+The existing real HTTP → Swift → native Rattle media regression passed all
+67 checks with this page; its ephemeral listener was released. No generated
+media, screenshots, binaries or logs are committed. Launch from this checkout:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_web.py serve \
+  "$SCRATCH/education-persist-7585e5-build/education-swift" --port 8770 \
+  --synthetic-media "$SCRATCH/education-media-dfb29-silent.mp4"
+```
+
+Open `http://127.0.0.1:8770/#student` and
+`http://127.0.0.1:8770/#teacher` in separate tabs, or use the navigation links.
+This preview uses the default memory-only queue; content persistence remains
+an explicit opt-in as documented above. Ctrl-C in this independent Orca terminal
+stops only this preview and its native child. Synchronization remains
+cooperative polling, with the same already-delivered-byte limitations as the
+single-view prototype.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

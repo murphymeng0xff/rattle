@@ -2,31 +2,58 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>本机合成审批实验</title>
 <style>
-body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;background:#f5f7fa;color:#14263c}section{background:white;border:1px solid #ccd5df;border-radius:12px;padding:20px;margin:16px 0}button,select{font:inherit;padding:9px;margin:5px}dt{font-weight:bold}dd{margin:4px 0 12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#permit{font-size:24px;font-weight:bold}button:disabled{opacity:.5}
+body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;background:#f5f7fa;color:#14263c}section{background:white;border:1px solid #ccd5df;border-radius:12px;padding:20px;margin:16px 0;min-width:0}button,select{font:inherit;padding:9px;margin:5px;max-width:100%;box-sizing:border-box}dt{font-weight:bold}dd{margin:4px 0 12px}dd,li,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap}#permit{font-size:24px;font-weight:bold}button:disabled{opacity:.5}[hidden]{display:none!important}nav{display:flex;flex-wrap:wrap;gap:12px}nav a{padding:10px 16px;background:white;color:#14263c;border:1px solid #ccd5df;border-radius:8px}nav a[aria-current]{background:#dfebfa;font-weight:bold}#target{width:100%;margin:8px 0}video{width:100%;max-width:480px}@media(max-width:480px){body{margin:20px auto;padding:0 12px}section{padding:16px}button{margin:5px 0}}
 </style>
 <h1>本机合成审批实验</h1>
-<p>仅固定合成样例；批准与拒绝是测试夹具事件，不验证教师身份。可选播放只使用原创、无音轨的本机测试图形，不接真实视频或播放器服务。</p>
-<section><h2>1 · 提交样例</h2><select id="sample" aria-label="合成样例"><option value="algebra">合成代数课（教育）</option><option value="dance">合成舞蹈片段（娱乐）</option></select><button id="submit">提交新请求</button></section>
-<section><h2>2 · 审批队列</h2><p>每项的建议、批准与拒绝独立保留；只有选中项可取得原生许可并播放。切换先清理旧播放器，首次审批决定生效，撤销后需提交新项。</p>
-<label>选中请求 <select id="target"></select></label><ul id="queue" aria-label="请求审批状态列表"></ul><br>
-<button data-action="suggest">生成离线建议</button><button data-action="approve">合成教师批准</button><button data-action="reject">合成教师拒绝</button><button data-action="revoke">撤销当前批准</button><button data-action="permit">检查目标模拟许可</button></section>
-<section aria-live="polite"><h2>3 · 当前请求状态</h2><dl id="state"></dl><p id="permit">无模拟许可</p><p id="event"></p></section>
-<section><h2>4 · 无音轨合成播放</h2><p>只有当前原生许可成立后才设置媒体地址。切换、撤销或错误会暂停并移除地址，清除播放时间与缓冲状态。</p><video id="video" aria-label="原创无音轨移动色块测试视频" preload="none" muted playsinline controls style="width:100%;max-width:480px"></video><p id="playback" role="status">尚未加载媒体</p></section>
-<details><summary>最近事件 JSON</summary><pre id="json"></pre></details>
+<p>合成本机角色演示：任何人都可以切换视图；不实现真实认证、教师身份校验或多学生隔离。仅使用固定合成样例与原创无音轨测试图形，不接真实视频或播放器服务。</p>
+<nav aria-label="合成本机角色视图"><a id="student-link" href="#student">学生视图</a><a id="teacher-link" href="#teacher">教师视图</a></nav>
+<p id="view-status" role="status"></p>
+<section data-role="student"><h2>1 · 学生提交样例</h2><select id="sample" aria-label="合成样例"><option value="algebra">合成代数课（教育）</option><option value="dance">合成舞蹈片段（娱乐）</option></select><button id="submit">提交新请求</button></section>
+<section><h2>2 · 请求队列</h2><p>每项的建议、批准与拒绝独立保留。学生选中项才可取得原生许可并播放；教师查看其他项不会改变学生的播放选择。</p>
+<p id="pending" data-role="teacher"></p>
+<label><span id="target-label">学生选中请求</span><select id="target"></select></label><ul id="queue" aria-label="请求审批状态列表"></ul>
+<div data-role="teacher"><p>先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。</p><button data-action="suggest">生成离线建议</button><button data-action="approve">合成教师批准</button><button data-action="reject">合成教师拒绝</button><button data-action="revoke">撤销当前批准</button></div>
+<button data-action="permit" data-role="student">检查播放许可</button></section>
+<section aria-live="polite"><h2 id="detail-title">3 · 当前请求状态</h2><dl id="state"></dl><p id="permit">无模拟许可</p><p id="event"></p></section>
+<section data-role="student"><h2>4 · 无音轨合成播放</h2><p>当前原生许可成立后才加载媒体。切换、撤销或错误会暂停并清除旧播放状态。</p><video id="video" aria-label="原创无音轨移动色块测试视频" preload="none" muted playsinline controls></video><p id="playback" role="status">尚未加载媒体</p></section>
+<details><summary>原始共享状态 JSON</summary><pre id="json"></pre></details>
 <script>
-const $=id=>document.getElementById(id);let busy=false,needsSync=true,queueSignature=null;
+const $=id=>document.getElementById(id);
+let busy=false,role='student',review=null,lastState=null,queueSignature=null,stateSignature=null,pendingEvent=null;
 function stopMedia(){const v=$('video');v.pause();if(v.hasAttribute('src')||v.currentSrc){v.removeAttribute('src');v.load();const clean=v.cloneNode(false);clean.muted=true;v.replaceWith(clean);}$('playback').textContent='未加载媒体；旧播放状态已清除';}
-async function syncMedia(s){let v=$('video');if(!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
-async function event(action){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
-if(action==='submit'||action==='select'||action==='revoke')stopMedia();
-try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request:$('target').value})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');
-needsSync=false;const signature=JSON.stringify(s.queue??[]);if(signature!==queueSignature){queueSignature=signature;$('target').replaceChildren();$('queue').replaceChildren();for(const row of s.queue??[]){const text=`请求 ${row.number??row.request} · ${row.sample} · ${row.status} · ${row.approval}`;$('target').add(new Option(text,row.request));const li=document.createElement('li');li.textContent=(row.selected?'当前选中：':'')+text;$('queue').append(li);}if(s.request!==null)$('target').value=s.request;else $('target').selectedIndex=-1;}
-$('state').replaceChildren();for(const [label,value] of [['当前请求',s.request??'无'],['会话',s.session??'无'],['样例',s.sample??'无'],['状态',s.status],['原生策略（0允许 / 1拒绝 / 3待定）',s.policy_result??'无'],['审批结果',s.approval],['建议依据',s.evidence],['原生路径',s.native_path]]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('state').append(dt,dd);}
-$('permit').textContent=s.simulated_permit?'当前请求：已生成模拟许可':'当前请求：无模拟许可';$('permit').style.color=s.simulated_permit?'#12633a':'#9c3325';$('event').textContent=`最近事件 ${s.event}：${s.accepted?'接受':'拒绝'}；目标许可：${s.target_permit?'有':'无'}`;$('json').textContent=JSON.stringify(s,null,2);
-await syncMedia(s);
-}catch(e){stopMedia();needsSync=true;queueSignature=null;$('target').replaceChildren();$('queue').replaceChildren();$('state').textContent='服务状态未确认；当前请求未获确认批准，等待重新同步。';$('permit').textContent='当前请求：无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null,queue:[]});$('event').textContent='错误：'+e.message;}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
-$('submit').onclick=()=>event('submit');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>event(b.dataset.action));event('state');
-$('target').onchange=()=>event('select');
-setInterval(()=>{if((needsSync||$('video').hasAttribute('src'))&&!busy)event('state');},500);
-addEventListener('pagehide',stopMedia);
+async function syncMedia(s){let v=$('video');if(role!=='student'||!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
+function render(s){
+  lastState=s;const rows=s.queue??[];
+  if(role==='teacher'&&!rows.some(row=>row.request===review))review=(rows.find(row=>row.approval==='none')??rows[0])?.request??null;
+  const selected=role==='teacher'?review:s.request;
+  const shown=role==='teacher'?(rows.find(row=>row.request===review)??s):s;
+  const signature=JSON.stringify([role,selected,rows]);
+  if(signature!==queueSignature){queueSignature=signature;$('target').replaceChildren();$('queue').replaceChildren();
+    for(const row of rows){const text=`请求 ${row.number??row.request} · ${row.sample} · ${row.status} · ${row.approval}`;$('target').add(new Option(text,row.request));const li=document.createElement('li');li.textContent=(row.selected?'学生选中：':'')+(role==='teacher'&&row.request===review?'正在查看：':'')+text;$('queue').append(li);}
+  }
+  if(selected!==null)$('target').value=selected;else $('target').selectedIndex=-1;
+  $('pending').textContent=`待审批 ${rows.filter(row=>row.approval==='none').length} 项 / 共 ${rows.length} 项`;
+  const details=[['请求',shown.request??'无'],['会话',shown.session??'无'],['样例',shown.sample??'无'],['状态',shown.status],['原生策略（0允许 / 1拒绝 / 3待定）',shown.policy_result??'无'],['审批结果',shown.approval],['建议依据',shown.evidence],['原生路径',s.native_path]];
+  const detailSignature=JSON.stringify([role,details,shown.simulated_permit]);
+  if(detailSignature!==stateSignature){stateSignature=detailSignature;$('state').replaceChildren();for(const [label,value] of details){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('state').append(dt,dd);}
+    $('permit').textContent=shown.simulated_permit?'学生选中项：已生成模拟许可':'查看项：无模拟许可';$('permit').style.color=shown.simulated_permit?'#12633a':'#9c3325';
+  }
+  $('json').textContent=JSON.stringify({...s,view:role,teacher_review:role==='teacher'?review:null},null,2);
+}
+async function event(action,request=role==='teacher'?(review??''):$('target').value){
+  if(busy){if(action!=='state')pendingEvent={action,request};return;}
+  busy=true;const background=action==='state';if(!background)document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  if(action==='submit'||action==='select'||action==='revoke')stopMedia();
+  try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');render(s);
+    if(!background)$('event').textContent=`最近操作 ${s.event}：${s.accepted?'接受':'拒绝'}`;
+    await syncMedia(s);
+  }catch(e){stopMedia();lastState=null;queueSignature=null;stateSignature=null;review=null;$('target').replaceChildren();$('queue').replaceChildren();$('state').textContent='服务状态未确认；等待重新同步，未获确认批准。';$('permit').textContent='无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null,queue:[],view:role});$('event').textContent='错误：'+e.message;}
+  finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(pendingEvent){const next=pendingEvent;pendingEvent=null;event(next.action,next.request);}}
+}
+function showView(){stopMedia();role=location.hash==='#teacher'?'teacher':'student';queueSignature=null;stateSignature=null;document.querySelectorAll('[data-role]').forEach(el=>el.hidden=el.dataset.role!==role);for(const name of ['student','teacher']){const link=$(name+'-link');if(name===role)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
+  $('view-status').textContent=role==='student'?'学生视图：提交、选中请求、查看状态及按原生许可播放。':'教师视图：查看待审队列，生成合成建议并批准或拒绝；此视图不播放媒体。';$('target-label').textContent=role==='student'?'学生选中请求':'教师查看请求';$('detail-title').textContent=role==='student'?'3 · 学生选中项状态':'3 · 教师查看项状态';document.title=(role==='student'?'学生':'教师')+'视图 · 本机合成审批实验';if(lastState)render(lastState);event('state');
+}
+$('submit').onclick=()=>event('submit');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>event(b.dataset.action));
+$('target').onchange=()=>{if(role==='teacher'){review=$('target').value;if(lastState)render(lastState);}else event('select');};
+addEventListener('hashchange',showView);addEventListener('pagehide',stopMedia);showView();setInterval(()=>{if(!busy)event('state');},500);
 </script></html>
