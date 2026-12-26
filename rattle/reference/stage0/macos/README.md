@@ -939,11 +939,16 @@ One arm64 executable checks all 84 valid indices across the ten arrays in
 the C host rejects an index equal to the length before calling the export.
 Plain Rattle requires an in-bounds index; it specifies no out-of-range byte.
 The generated unsigned 64-bit comparison skips `udf` only below the array
-length, then selects immediates without reading array memory. Each missed
-comparison releases its temporary register for reuse. The test compares the
-emitted byte count with the linked instruction count: the 8-, 16- and 32-byte
-cases use 192, 384 and 768 bytes of code respectively. This is a native code
-check, not a proof.
+length, then selects immediates without reading array memory. Lengths 1 through
+8 use individual bytes. For lengths 16 and 32, `i >> 3` selects a packed
+64-bit word. A variable right shift by `(8 * i) modulo 64` and `uxtb` extract
+the byte. The full index is checked before either shift.
+
+For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
+188 bytes of code respectively, with no separate read-only data. The two
+longer functions previously used 384 and 768 bytes. The test compares emitted
+byte counts with linked instruction counts. This is a native code check, not
+a proof.
 
 ## Private byte storage
 

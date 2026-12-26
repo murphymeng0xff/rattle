@@ -26,7 +26,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1577,171 @@
+@@ -1560,3 +1577,199 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -188,17 +188,45 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      lower_keys (k_int u64) r [ i ] (finish x)
 +        (λ miss. select_keys r (i + 1) xs finish (record miss { free = state.free })) state
 +
++  abbrev pack_bytes : List ℕ → ℕ
++  pack_bytes [] = 0
++  pack_bytes (x ∷ xs) = x + 256 * pack_bytes xs
++
++  -- LSRV uses the low six shift bits, so 8*i selects byte i modulo eight.
++  abbrev finish_word : Local → (Local → Bool) → Continuation → ℕ → ℕ → Continuation
++  finish_word dest live next shift bits state = do
++    (word, alloc) ← fresh state
++    ready ← load_const alloc (k_int u64) word bits
++    (result, s) ← fresh ready
++    shifted ← emit_binary s (k_int u64) (shr wrapping) result word shift
++    let tmp = record shifted { locals = update shifted.locals dest (register (k_int u64) result) }
++    after ← assign_local tmp dest (truncating_cast (int u64) (int u8) (copy dest))
++    next (reclaim live after)
++
 +  -- Unsigned 64-bit LO skips UDF only for an in-bounds index. No array load.
-+  abbrev select_bytes : ℕ → List ℕ → (ℕ → Continuation) → Continuation
-+  select_bytes r xs finish state = do
++  abbrev select_bytes : ℕ → List ℕ → Local → (Local → Bool) → Continuation → Continuation
++  select_bytes r xs dest live next state = do
 +    (bound, alloc) ← fresh state
 +    ready ← load_const alloc (k_int u64) bound (length xs)
 +    guard ← Arm64.branch true 3 r bound 4
 +    let checked = record ready { chunks = append_code ready (guard ++ [ 0, 0, 0, 0 ]) }
-+    select_keys r 0 xs finish checked
++    elim (leb (length xs) 8) [
++      | true ↦ select_keys r 0 xs (finish_byte dest live next) checked
++      | false ↦ do
++        _ ← only_if (eqb (length xs) 16 || eqb (length xs) 32) tt
++        (three, s1) ← fresh checked
++        s2 ← load_const s1 (k_int u64) three 3
++        (group, s3) ← fresh s2
++        s4 ← emit_binary s3 (k_int u64) (shr wrapping) group r three
++        (shift, s5) ← fresh s4
++        s6 ← emit_binary s5 (k_int u64) (shl wrapping) shift r three
++        let groups = count_from 0 (cond (eqb (length xs) 16) 2 4)
++        let words = map_list (λ i. pack_bytes (take 8 (drop (8 * i) xs))) groups
++        select_keys group 0 words (finish_word dest live next shift) s6
++    ]
 
    abbrev mutual
-@@ -1589,3 +1774,18 @@
+@@ -1589,3 +1802,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -217,7 +245,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1797,16 @@
+@@ -1597,2 +1825,16 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -231,6 +259,6 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      let finish = finish_byte dest live next
 +      elim (env dest) [
 +          some (byte_value bits) ↦ finish bits state
-+        | some (selected r xs) ↦ select_bytes r xs finish state
++        | some (selected r xs) ↦ select_bytes r xs dest live next state
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
