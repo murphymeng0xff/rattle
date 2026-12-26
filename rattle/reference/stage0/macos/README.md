@@ -926,7 +926,7 @@ and 31 and must exit with 61 and 93 respectively. Selecting the middle byte of `
 must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
 
-For `[u8; N]` with known values and `N` from 1 through 8, the patched backend
+For `[u8; N]` with known values and `N` from 1 through 8, 16 or 32, the patched backend
 also accepts a runtime `usize` register. Run the focused export check from the
 repository root with an existing AnTT binary and a fresh output path:
 
@@ -934,13 +934,16 @@ repository root with an existing AnTT binary and a fresh output path:
 /usr/bin/python3 -B rattle/reference/stage0/macos/test.py --check-pick "$ANTT" "$OUT"
 ```
 
-One arm64 executable checks all 36 valid indices across the eight arrays in
+One arm64 executable checks all 84 valid indices across the ten arrays in
 `PICKS`, plus the constant middle byte 20 of `[10, 20, 37]`. For each length,
 the C host rejects an index equal to the length before calling the export.
 Plain Rattle requires an in-bounds index; it specifies no out-of-range byte.
 The generated unsigned 64-bit comparison skips `udf` only below the array
-length, then selects immediates without reading array memory. This is a
-native code check, not a proof.
+length, then selects immediates without reading array memory. Each missed
+comparison releases its temporary register for reuse. The test compares the
+emitted byte count with the linked instruction count: the 8-, 16- and 32-byte
+cases use 192, 384 and 768 bytes of code respectively. This is a native code
+check, not a proof.
 
 ## Private byte storage
 

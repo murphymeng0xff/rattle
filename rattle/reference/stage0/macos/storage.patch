@@ -26,7 +26,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1577,167 @@
+@@ -1560,3 +1577,171 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -107,11 +107,13 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +          _ ← elim (env base) [ some (filled (array_value _ _)) ↦ some tt | _ ↦ none ]
 +          only_if (same_private_ty ty (int u8)) (byte_value n)
 +      | _ ↦ none ]
-+  private_rhs _ env (address_of (element_of (deref (copy p) (Ty.generic i)) (copy idx))) = do
++  private_rhs ctx env (address_of (element_of (deref (copy p) (Ty.generic i)) (copy idx))) = do
 +    xs ← elim (env p) [ some (filled (array_value j xs)) ↦ only_if (eqb i j) xs | _ ↦ none ]
 +    elim (env idx) [
 +        some (index_value k) ↦ map (projection p) (get_elem? xs k)
-+      | some (index_reg r) ↦ only_if (leb 1 (length xs) && leb (length xs) 8) (indexed p r)
++      | some (index_reg r) ↦ do
++          n ← private_length ctx (Ty.generic i)
++          only_if (eqb (length xs) n) (indexed p r)
 +      | _ ↦ none ]
 +  private_rhs _ env (address_of (deref (copy p) (int u8))) =
 +      elim (env p) [ some (projection base n) ↦ some (projection base n)
@@ -181,8 +183,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  abbrev select_keys : ℕ → ℕ → List ℕ → (ℕ → Continuation) → Continuation
 +  select_keys _ _ [] _ = λ _. none
 +  select_keys _ _ [ x ] finish = finish x
-+  select_keys r i (x ∷ xs) finish =
-+      lower_keys (k_int u64) r [ i ] (finish x) (select_keys r (i + 1) xs finish)
++  select_keys r i (x ∷ xs) finish = λ state.
++      -- The comparison temporary is dead on a miss. Reuse it for the next key.
++      lower_keys (k_int u64) r [ i ] (finish x)
++        (λ miss. select_keys r (i + 1) xs finish (record miss { free = state.free })) state
 +
 +  -- Unsigned 64-bit LO skips UDF only for an in-bounds index. No array load.
 +  abbrev select_bytes : ℕ → List ℕ → (ℕ → Continuation) → Continuation
@@ -194,7 +198,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    select_keys r 0 xs finish checked
 
    abbrev mutual
-@@ -1589,3 +1770,18 @@
+@@ -1589,3 +1774,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -213,7 +217,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1793,16 @@
+@@ -1597,2 +1797,16 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt

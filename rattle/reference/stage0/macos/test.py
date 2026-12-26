@@ -304,6 +304,8 @@ PICKS = {
     'pick6': [17, 91, 4, 0, 127, 6],
     'pick7': [32, 9, 254, 1, 200, 61, 7],
     'pick8': [255, 0, 128, 12, 244, 3, 92, 8],
+    'pick16': SIXTEEN,
+    'pick32': THIRTY_TWO,
 }
 
 
@@ -327,16 +329,22 @@ def check_pick(directory, assembly):
 #include <stdio.h>
 {declarations}
 extern uint8_t fixed(size_t i);
+static int decimal(const char *s) {{
+    if (s[0] < '0' || s[0] > '9') return -1;
+    if (!s[1]) return s[0] - '0';
+    if (s[0] == '0' || s[1] < '0' || s[1] > '9' || s[2]) return -1;
+    return 10 * (s[0] - '0') + (s[1] - '0');
+}}
 int main(int argc, char **argv) {{
-    if (argc != 3 || argv[1][0] < '1' || argv[1][0] > '8' || argv[1][1]) return 2;
-    if (argv[2][0] < '0' || argv[2][0] >= argv[1][0] || argv[2][1]) return 2;
-    size_t i = (size_t)(argv[2][0] - '0');
+    if (argc != 3) return 2;
+    int n = decimal(argv[1]), i = decimal(argv[2]);
+    if (i < 0 || i >= n) return 2;
     unsigned value;
-    switch (argv[1][0] - '0') {{
+    switch (n) {{
 {dispatch}
     default: return 2;
     }}
-    if (argv[1][0] == '3' && fixed(i) != 20) return 1;
+    if (n == 3 && fixed(i) != 20) return 1;
     printf("%u\\n", value);
     return 0;
 }}
@@ -348,7 +356,11 @@ int main(int argc, char **argv) {{
     for name, values in PICKS.items():
         n = len(values)
         body = code.split(f'_{name}:\n', 1)[1].split('\n_', 1)[0]
-        guard = re.search(rf'mov\s+x(\d+), #0x{n}\s+\w+\s+cmp\s+x0, x\1\s+'
+        emitted = assembly.split(f'_{name}:\n.byte ', 1)[1].splitlines()[0]
+        size = len(bytes(map(int, emitted.split(','))))
+        require(size == 4 * len(body.splitlines()), f'{name}: linked size differs from assembly')
+        print(f'{name}: {size} bytes', flush=True)
+        guard = re.search(rf'mov\s+x(\d+), #0x{n:x}\s+\w+\s+cmp\s+x0, x\1\s+'
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
@@ -388,7 +400,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='run the one- to eight-byte runtime index exports')
+    examples.add_argument('--check-pick', action='store_true', help='run runtime index exports for lengths 1-8, 16 and 32')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
