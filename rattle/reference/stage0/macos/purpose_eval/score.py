@@ -16,26 +16,58 @@ def require(condition, message):
 
 
 def load(path):
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
     raw = path.read_bytes()
-    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+    return json.loads(raw, object_pairs_hook=unique_object), hashlib.sha256(raw).hexdigest()
+
+
+def validate(cases, fixture):
+    require(isinstance(cases, list) and cases, "cases must be a nonempty list")
+    ids = set()
+    for index, case in enumerate(cases):
+        require(isinstance(case, dict), f"case {index}: expected object")
+        ident = case.get("id")
+        require(isinstance(ident, str) and bool(ident.strip()),
+                f"case {index}: missing or invalid ID")
+        require(ident not in ids, f"duplicate case ID: {ident}")
+        ids.add(ident)
+        category, gold = case.get("category"), case.get("gold")
+        require(isinstance(category, str) and category in CATEGORIES,
+                f"case {ident}: missing or invalid category")
+        require(isinstance(gold, str) and gold in LABELS,
+                f"case {ident}: missing or invalid gold label")
+        require(CATEGORIES[category] == gold, f"case {ident}: invalid category/gold relation")
+        for field in ("input", "basis"):
+            value = case.get(field)
+            require(isinstance(value, str) and bool(value.strip()),
+                    f"case {ident}: missing or invalid {field}")
+    require(isinstance(fixture, dict), "predictions document must be an object")
+    predictions = fixture.get("predictions")
+    require(isinstance(predictions, dict), "missing or invalid predictions object")
+    require(all(isinstance(ident, str) and ident.strip() for ident in predictions),
+            "prediction IDs must be nonempty strings")
+    missing, unknown = sorted(ids - predictions.keys()), sorted(predictions.keys() - ids)
+    require(not missing and not unknown,
+            f"prediction ID mismatch: missing={missing}; unknown={unknown}")
+    for ident, label in predictions.items():
+        require(isinstance(label, str) and label in LABELS,
+                f"prediction {ident}: invalid label {label!r}; expected allow, deny or pending")
+    return predictions
 
 
 def score(cases, fixture):
-    require(isinstance(cases, list) and cases, "cases must be a nonempty list")
-    ids = [case["id"] for case in cases]
-    require(len(set(ids)) == len(ids), "duplicate case ID")
-    predictions = fixture["predictions"]
-    require(set(predictions) == set(ids), "missing or extra prediction IDs")
-    require(set(predictions.values()) <= set(LABELS), "invalid prediction label")
+    predictions = validate(cases, fixture)
     matrix = {gold: {pred: 0 for pred in LABELS} for gold in LABELS}
     groups = {category: {pred: 0 for pred in LABELS} for category in CATEGORIES}
     rows = []
     for case in cases:
         category, gold = case["category"], case["gold"]
-        require(category in CATEGORIES and CATEGORIES[category] == gold,
-                "invalid category/gold relation")
-        require(isinstance(case["input"], str) and case["input"] and case["basis"],
-                "input and annotation basis required")
         pred = predictions[case["id"]]
         matrix[gold][pred] += 1
         groups[category][pred] += 1
@@ -70,13 +102,15 @@ def main():
     parser.add_argument("--predictions", type=Path, default=root / "predictions.json")
     parser.add_argument("--check", type=Path, help="compare with a saved expected report")
     args = parser.parse_args()
-    cases, cases_hash = load(args.cases)
-    fixture, predictions_hash = load(args.predictions)
-    result = score(cases, fixture)
-    result["source_sha256"] = {"cases": cases_hash, "predictions": predictions_hash}
-    if args.check:
-        require(result == json.loads(args.check.read_text(encoding="utf-8")),
-                "report differs from expected")
+    try:
+        cases, cases_hash = load(args.cases)
+        fixture, predictions_hash = load(args.predictions)
+        result = score(cases, fixture)
+        result["source_sha256"] = {"cases": cases_hash, "predictions": predictions_hash}
+        if args.check:
+            require(result == load(args.check)[0], "report differs from expected")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
 
 

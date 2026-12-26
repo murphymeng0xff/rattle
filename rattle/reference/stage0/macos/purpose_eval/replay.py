@@ -52,19 +52,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assembly", type=Path, help="retained validated education/generated.s")
     parser.add_argument("output", type=Path, help="new evidence directory")
+    parser.add_argument("--cases", type=Path, default=ROOT / "cases.json")
+    parser.add_argument("--predictions", type=Path, default=ROOT / "predictions.json")
     args = parser.parse_args()
     check_lid, run = PIPELINE["check_lid"], PIPELINE["run"]
     check_lid()
+    # Validate external output before artifacts, compilation or native calls.
+    try:
+        cases, cases_hash = SCORER["load"](args.cases)
+        fixture, predictions_hash = SCORER["load"](args.predictions)
+        scoring = SCORER["score"](cases, fixture)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     assembly, output = args.assembly.resolve(), args.output.resolve()
     require(digest(assembly) == ASSEMBLY_SHA256, "not the retained validated education assembly")
     require((assembly.parent / "main.rt").read_bytes() ==
             (ROOT.parent / "education.rt").read_bytes(), "retained source differs from education.rt")
-    cases, cases_hash = SCORER["load"](ROOT / "cases.json")
-    fixture, predictions_hash = SCORER["load"](ROOT / "predictions.json")
     # Reject invalid fixtures before creating artifacts or invoking native code.
-    expected = json.loads((ROOT / "expected.json").read_text())
-    expected.pop("source_sha256")
-    require(SCORER["score"](cases, fixture) == expected, "reference scoring differs from saved fixture")
+    saved_reference = (args.cases.resolve() == ROOT / "cases.json" and
+                       args.predictions.resolve() == ROOT / "predictions.json")
+    if saved_reference:
+        expected = SCORER["load"](ROOT / "expected.json")[0]
+        expected.pop("source_sha256")
+        require(scoring == expected, "reference scoring differs from saved fixture")
     output.mkdir()
     os.environ["TMPDIR"] = str(output)
     run(output, "link", ["/usr/bin/clang", "-arch", "arm64", "-Wall", "-Wextra", "-Werror",
@@ -107,8 +117,9 @@ def main():
                                  "policy_output": RESULT[result]}
                                 for app, purpose, result in boundaries]
     require(not report["policy_vs_input_prediction"]["mismatches"], "policy differs from prediction")
-    require(report["policy_vs_input_prediction"]["pending_inputs"] == 6 and
-            report["policy_vs_input_prediction"]["pending_preserved"] == 6,
+    pending = sum(label == "pending" for label in fixture["predictions"].values())
+    require(report["policy_vs_input_prediction"]["pending_inputs"] == pending and
+            report["policy_vs_input_prediction"]["pending_preserved"] == pending,
             "pending was collapsed")
     require(digest(executable) == before and digest(assembly) == ASSEMBLY_SHA256,
             "native artifacts changed during replay")
@@ -118,7 +129,7 @@ def main():
                                "native_host_source": digest(ROOT / "native.c")}
     report["checks"] = {"reversed_cases": True, "reversed_predictions": True,
                         "direct_arm64_call": True, "abi_boundaries": len(boundaries),
-                        "saved_reference_scoring": True, "empty_and_truncated_stream": True}
+                        "saved_reference_scoring": saved_reference, "empty_and_truncated_stream": True}
     (output / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(json.dumps(report, indent=2, sort_keys=True))
 

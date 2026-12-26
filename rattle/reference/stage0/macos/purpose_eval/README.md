@@ -196,6 +196,100 @@ The prediction-versus-reference differences and limitations below still apply;
 this establishes reproducible generation and native policy fidelity, not
 classification accuracy or real playback enforcement.
 
+## External synthetic output boundary
+
+Follow-up baseline: `5855b4c3cbe41ed57f227f2a80176826e21672c6`.
+Execution model: `openai/gpt-6.1-sol`; the initial host check returned
+`AppleClamshellState = No` on 2026-12-26. This change reuses `score.load`,
+`score.validate` and `score.score` for both scoring and replay. No classifier
+or model/API is called. The existing saved report remains unchanged.
+
+A later separately authorized classification experiment can save its complete
+synthetic outputs in the existing ID-keyed document format:
+
+```json
+{
+  "predictions": {
+    "E1": "allow",
+    "N1": "deny",
+    "M1": "pending",
+    "U1": "pending"
+  }
+}
+```
+
+This four-ID example requires a matching four-case input document; when using
+the checked-in 16 cases, include all 16 IDs exactly once. The only accepted
+prediction enums are `allow`, `deny`, `pending`; do not submit numeric ABI
+codes, category strings, nulls, exceptions or transport errors as predictions.
+Cases retain their existing `id`, `category`, `gold`, `input` and `basis`
+fields. IDs and text fields must be nonempty strings. Categories are
+`educational`, `noneducational`, `mixed`, `insufficient`, with gold labels
+`allow`, `deny`, `pending`, `pending` respectively.
+
+Set `CASES` and `PREDICTIONS` to authorized local synthetic JSON files,
+`ASSEMBLY` to the validated export described above, and `SCRATCH` to an
+existing authorized temporary root. From the repository root:
+
+```sh
+src=rattle/reference/stage0/macos/purpose_eval
+/usr/bin/python3 -I -B "$src/score.py" \
+  --cases "$CASES" --predictions "$PREDICTIONS"
+/usr/bin/python3 -I -B "$src/replay.py" \
+  "$ASSEMBLY" "$SCRATCH/external-purpose-run1" \
+  --cases "$CASES" --predictions "$PREDICTIONS"
+/usr/bin/python3 -I -B "$src/replay.py" \
+  "$ASSEMBLY" "$SCRATCH/external-purpose-run2" \
+  --cases "$CASES" --predictions "$PREDICTIONS"
+cmp "$SCRATCH/external-purpose-run1/report.json" \
+    "$SCRATCH/external-purpose-run2/report.json"
+```
+
+Replay validates the supplied documents before creating its output directory,
+compiling or calling native code. It keeps the assembly/source pins, ID-order
+checks, ABI boundaries and empty/truncated transport checks. The pending
+preservation check uses the supplied prediction count rather than the saved
+fixture's six pending values. `checks.saved_reference_scoring` is true only
+when both built-in fixture paths are used; external files are scored against
+their supplied annotations rather than compared to the built-in expected
+report. Source digests identify the exact input documents. The report's
+`fixture scoring only; no model performance measured` marker is deliberately
+retained for this synthetic-only workflow.
+
+### Diagnostics and interpretation
+
+* The shared JSON loader rejects duplicate object keys, including repeated
+  prediction IDs, instead of retaining the last occurrence. Repeated case IDs
+  also fail explicitly. Once a producer has overwritten a duplicate before
+  serializing JSON, that lost history cannot be detected by this consumer.
+* Missing fields, wrong types and illegal enums produce field/ID-specific
+  diagnostics. An ID mismatch lists missing and unknown IDs separately.
+  Invalid input exits the CLI with status 2 and no scoring report; replay
+  does not create artifacts or invoke native code for such input.
+* `mixed` and `insufficient` remain separate annotation groups in
+  `category_prediction_counts`, while both may legitimately require `pending`.
+  A prediction of `pending` alone does not identify which semantic reason the
+  classifier intended. Missing output or malformed output is a technical
+  failure, never an implicit `pending`, `allow` or `deny`.
+* Native count/code/transport failures are technical errors, distinct from
+  reference-label disagreement and policy-versus-prediction disagreement.
+  Preserve and unsupported ABI outcomes remain separate from pending.
+  This boundary establishes no actual product default.
+
+### Focused validation for this change
+
+Run the two offline commands in “Reproduce” above. `check.py` now covers valid
+external scoring, missing/unknown/duplicate IDs, missing fields and invalid
+enums/types, raw JSON duplicate keys and malformed JSON, CLI exit diagnostics,
+and rejection before replay transport. A synthetic in-process callback checks
+ID correlation and a changed pending count (14/16), and deliberately short or
+unknown-code callback results must fail. That callback is a transport stub,
+not a native execution or classification measurement. The existing saved
+16-case report is still checked byte-for-byte at the JSON-value level.
+No old acceptance/proof suite or fresh compiler generation is needed for
+these focused checks. The external native commands above are reproduction
+instructions; this follow-up does not claim a new native execution.
+
 ### Separate results and boundaries
 
 * **Prediction versus reference annotation:** 8/16 exact matches; differences
