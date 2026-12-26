@@ -338,6 +338,26 @@ pub extern "C" fn pick_triple(x: u8, y: u8, z: u8, i: usize) -> u8 {
     let a: [u8; 3] = [x, y, z];
     a[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_first(x: u8, y: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [37, x, y];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_middle(x: u8, y: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [x, 128, y];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_last(x: u8, y: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [x, y, 7];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn triple_edges(x: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [1, x, 254];
+    a[i]
+}
 '''
 
 
@@ -352,6 +372,10 @@ def check_pick(directory, assembly):
 extern uint8_t fixed(size_t i);
 extern uint8_t pick_pair(uint8_t x, uint8_t y, size_t i);
 extern uint8_t pick_triple(uint8_t x, uint8_t y, uint8_t z, size_t i);
+extern uint8_t triple_first(uint8_t x, uint8_t y, size_t i);
+extern uint8_t triple_middle(uint8_t x, uint8_t y, size_t i);
+extern uint8_t triple_last(uint8_t x, uint8_t y, size_t i);
+extern uint8_t triple_edges(uint8_t x, size_t i);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
@@ -366,6 +390,13 @@ static int decimal(const char *s) {{
 }}
 int main(int argc, char **argv) {{
     if (argc == 5) {{
+        if (strcmp(argv[1], "mixed") == 0) {{
+            int x = decimal(argv[2]), y = decimal(argv[3]), i = decimal(argv[4]);
+            if (x < 0 || y < 0 || i < 0 || i >= 3) return 2;
+            printf("%u %u %u %u\\n", (unsigned)triple_first(x, y, i), (unsigned)triple_middle(x, y, i),
+                   (unsigned)triple_last(x, y, i), (unsigned)triple_edges(x, i));
+            return 0;
+        }}
         int x = decimal(argv[1]), y = decimal(argv[2]), z = decimal(argv[3]), i = decimal(argv[4]);
         if (x < 0 || y < 0 || z < 0 || i < 0 || i >= 3) return 2;
         printf("%u\\n", (unsigned)pick_triple(x, y, z, i));
@@ -411,6 +442,17 @@ int main(int argc, char **argv) {{
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    for name in ('triple_first', 'triple_middle', 'triple_last'):
+        check_guard(name, 3, 2)
+    check_guard('triple_edges', 3, 1)
+    for x, y in ((0, 255), (255, 0)):
+        triples = ((37, x, y), (x, 128, y), (x, y, 7), (1, x, 254))
+        for i, values in enumerate(zip(*triples)):
+            actual = run(directory, f'mixed-triple-{x}-{y}-{i}', ['./pick', 'mixed', str(x), str(y), str(i)])
+            require(actual == ' '.join(map(str, values)), f'mixed triple({x}, {y}, {i}) returned {actual}')
+    run(directory, 'mixed-triple-host-reject', ['./pick', 'mixed', '0', '255', '3'], expected=2)
+    run(directory, 'mixed-triple-wide-reject', ['./pick', 'mixed', '0', '255', str(1 << 32)], expected=2)
 
     check_guard('pick_triple', 3, 3)
     for x, y, z in ((0, 128, 255), (255, 7, 0)):
