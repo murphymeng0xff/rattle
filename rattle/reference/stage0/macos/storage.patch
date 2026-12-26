@@ -7,12 +7,15 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  -- Conservatively keep incoming values through the private store.
 +  live_stmt (Statement.with_storage _ _ _) _ _ = λ _. true
    live_stmt (return source) _ _ = reads_operand source
-@@ -1350,3 +1352,15 @@
+@@ -1350,3 +1352,18 @@
  Call = FunctionId → List GenericArg → List Operand → (Location → Continuation) → Continuation
 
 +data PrivateValue : Type 0 where
 +  byte_value : ℕ → PrivateValue
 +  index_value : ℕ → PrivateValue
++  index_reg : ℕ → PrivateValue
++  indexed : Local → ℕ → PrivateValue
++  selected : ℕ → List ℕ → PrivateValue
 +  array_value : ℕ → List ℕ → PrivateValue
 +  projection : Local → ℕ → PrivateValue
 +  vacant : Ty → PrivateValue
@@ -23,7 +26,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1574,127 @@
+@@ -1560,3 +1577,163 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -57,6 +60,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  abbrev fits_private : Ty → PrivateValue → Bool
 +  fits_private (int u8) (byte_value _) = true
 +  fits_private usize (index_value _) = true
++  fits_private usize (index_reg _) = true
++  fits_private Ty.non_null (indexed _ _) = true
++  fits_private Ty.raw_pointer (indexed _ _) = true
++  fits_private (int u8) (selected _ _) = true
 +  fits_private (Ty.generic i) (array_value j _) = eqb i j
 +  fits_private Ty.non_null (projection _ _) = true
 +  fits_private Ty.raw_pointer (projection _ _) = true
@@ -77,6 +84,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  private_rhs _ _ (operand (constant (int u8) n)) = only_if (ltb n 256) (byte_value n)
 +  private_rhs ctx env (operand (copy src)) = elim (env src) [
 +      some (byte_value n) ↦ some (byte_value n)
++    | some (index_reg r) ↦ some (index_reg r)
 +    | some (index_value k) ↦ do
 +        ty ← get_elem? types src
 +        only_if (same_private_ty ty usize) (index_value k)
@@ -92,16 +100,22 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ptr ← env p
 +    elim ptr [
 +        filled value ↦ only_if (fits_private ty value) value
++      | indexed base r ↦ do
++          _ ← only_if (same_private_ty ty (int u8)) tt
++          elim (env base) [ some (filled (array_value _ xs)) ↦ some (selected r xs) | _ ↦ none ]
 +      | projection base n ↦ do
 +          _ ← elim (env base) [ some (filled (array_value _ _)) ↦ some tt | _ ↦ none ]
 +          only_if (same_private_ty ty (int u8)) (byte_value n)
 +      | _ ↦ none ]
 +  private_rhs _ env (address_of (element_of (deref (copy p) (Ty.generic i)) (copy idx))) = do
 +    xs ← elim (env p) [ some (filled (array_value j xs)) ↦ only_if (eqb i j) xs | _ ↦ none ]
-+    k ← elim (env idx) [ some (index_value k) ↦ some k | _ ↦ none ]
-+    map (projection p) (get_elem? xs k)
++    elim (env idx) [
++        some (index_value k) ↦ map (projection p) (get_elem? xs k)
++      | some (index_reg r) ↦ only_if (eqb (length xs) 3) (indexed p r)
++      | _ ↦ none ]
 +  private_rhs _ env (address_of (deref (copy p) (int u8))) =
-+      elim (env p) [ some (projection base n) ↦ some (projection base n) | _ ↦ none ]
++      elim (env p) [ some (projection base n) ↦ some (projection base n)
++        | some (indexed base r) ↦ some (indexed base r) | _ ↦ none ]
 +  private_rhs _ _ _ = none
 +
 +  abbrev private_store : PrivateEnv → Local → Ty → Local → Option PrivateEnv
@@ -123,7 +137,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ty ← get_elem? types id
 +    value ← private_rhs state.context env rhs
 +    _ ← only_if (fits_private ty value) tt
-+    _ ← elim (env id) [ none ↦ some tt | some (projection _ _) ↦ some tt | _ ↦ none ]
++    _ ← elim (env id) [ none ↦ some tt | some (projection _ _) ↦ some tt
++      | some (indexed _ _) ↦ some tt | _ ↦ none ]
 +    private_body state rest (update env id value)
 +  private_body state (Statement.store (deref (copy p) ty) (copy src) ⨾ rest) env = do
 +    after ← private_store env p ty src
@@ -149,9 +164,33 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    after ← private_store (update env id value) q dest_ty src
 +    private_body state rest after
 +  private_body _ _ _ = none
++
++  -- Only import live usize registers. The private evaluator emits no code,
++  -- so their locations remain valid until selection.
++  abbrev incoming_index : State → PrivateEnv
++  incoming_index state id = do
++    ty ← get_elem? types id
++    _ ← only_if (same_private_ty ty usize) tt
++    elim (state.locals id) [ some (register (k_int u64) r) ↦ some (index_reg r) | _ ↦ none ]
++
++  abbrev finish_byte : Local → (Local → Bool) → Continuation → ℕ → Continuation
++  finish_byte dest live next bits state = do
++    after ← assign_local state dest (operand (constant (int u8) bits))
++    next (reclaim live after)
++
++  -- Unsigned 64-bit LO skips UDF only for indices below three. No array load.
++  abbrev select_three : ℕ → List ℕ → (ℕ → Continuation) → Continuation
++  select_three r [ a, b, c ] finish state = do
++    (bound, alloc) ← fresh state
++    ready ← load_const alloc (k_int u64) bound 3
++    guard ← Arm64.branch true 3 r bound 4
++    let checked = record ready { chunks = append_code ready (guard ++ [ 0, 0, 0, 0 ]) }
++    lower_keys (k_int u64) r [ 0 ] (finish a)
++        (lower_keys (k_int u64) r [ 1 ] (finish b) (finish c)) checked
++  select_three _ _ _ _ = none
 
    abbrev mutual
-@@ -1589,3 +1727,18 @@
+@@ -1589,3 +1766,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -170,7 +209,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1750,14 @@
+@@ -1597,2 +1789,16 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -180,8 +219,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    step (Statement.with_storage ptr (Ty.generic i) body) live _ next _ = λ state. do
 +      _ ← only_if (not state.in_loop) tt
 +      dest ← elim (without (λ id. not (live id)) all_locals) [ [ id ] ↦ some id | _ ↦ none ]
-+      env ← private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (λ _. none)
-+      bits ← read_byte env dest
-+      after ← assign_local state dest (operand (constant (int u8) bits))
-+      next (reclaim live after)
++      env ← private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (incoming_index state)
++      let finish = finish_byte dest live next
++      elim (env dest) [
++          some (byte_value bits) ↦ finish bits state
++        | some (selected r xs) ↦ select_three r xs finish state
++        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do

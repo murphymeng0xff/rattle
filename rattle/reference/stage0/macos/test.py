@@ -295,6 +295,30 @@ value = elim ({lower} mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
 ''')
 
 
+def check_pick(directory, assembly):
+    (directory / 'pick.s').write_text(assembly)
+    (directory / 'host.c').write_text('''#include <stdint.h>
+#include <stdio.h>
+extern uint8_t pick(size_t i);
+int main(int argc, char **argv) {
+    if (argc != 2 || argv[1][0] < '0' || argv[1][0] > '2' || argv[1][1]) return 2;
+    printf("%u\\n", (unsigned)pick((size_t)(argv[1][0] - '0')));
+    return 0;
+}
+''')
+    run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', 'pick.s', 'host.c', '-o', 'pick'], timeout=30)
+    fmt = run(directory, 'format', ['/usr/bin/file', 'pick'])
+    require('Mach-O 64-bit executable arm64' in fmt, 'wrong executable format')
+    code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'pick'])
+    body = code.split('_pick:\n', 1)[1].split('_main:', 1)[0]
+    require(re.search(r'mov\s+x(\d+), #0x3\s+\w+\s+cmp\s+x0, x\1\s+\w+\s+b\.lo\s+\w+\s+\w+\s+udf\b', body),
+            'missing unsigned index guard')
+    for i, expected in enumerate((10, 20, 37)):
+        actual = run(directory, f'index-{i}', ['./pick', str(i)])
+        require(actual == str(expected), f'pick({i}) returned {actual}')
+    run(directory, 'host-reject', ['./pick', '3'], expected=2)
+
+
 def link_and_run(directory, assembly, expected):
     match = re.fullmatch(r'\.text\n\.p2align 2\n\.globl _main\n_main:\n\.byte ([0-9,]+)\n', assembly)
     require(match, 'unexpected assembly')
@@ -325,6 +349,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
+    examples.add_argument('--check-pick', action='store_true', help='run the three-byte runtime index export')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -354,6 +379,13 @@ def main():
     )
     if args.example:
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
+    if args.check_pick:
+        cases = [('pick', '''#[unsafe(no_mangle)]
+pub extern "C" fn pick(i: usize) -> u8 {
+    let a: [u8; 3] = [10, 20, 37];
+    a[i]
+}
+''', None)]
     for case, program, expected in cases:
         directory = output / case
         directory.mkdir()
@@ -368,7 +400,7 @@ def main():
                        module, 'value'], cwd=root, timeout=180)
 
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
-                      *(['rattle/bootstrap/apple/core.rt'] if args.example else []),
+                      *(['rattle/bootstrap/apple/core.rt'] if args.example or args.check_pick else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
@@ -377,10 +409,14 @@ def main():
                                       exports=case in ('decision', 'education'))
             (directory / 'generated.s').write_bytes(assembly.encode())
             return
-        front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
-        entry, definitions = translate(front, nf, source.read_bytes(), case)
         run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
             str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+        if args.check_pick:
+            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), exports=True)
+            check_pick(directory, assembly)
+            return
+        front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
+        entry, definitions = translate(front, nf, source.read_bytes(), case)
         assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, expected is None)
         if expected is not None:
             link_and_run(directory, assembly, expected)

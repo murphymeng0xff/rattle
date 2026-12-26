@@ -918,13 +918,27 @@ tracks constants and single-store slots, including the frontend's two-block copy
 and repeated loads of a constant `usize` index. A projection records its base
 and selected byte; loading it requires the base slot to still be live.
 
-Only one live byte may leave the scope. The existing scalar emitter materializes
-that byte, so there is no runtime array allocation or dynamic indexing. Selecting
+Only one live byte may leave the scope. Constant indices still fold to a byte
+without runtime array allocation. Selecting
 the last byte for lengths 1 through 8 must give native exit statuses 13, 22, 37,
 42, 5, 6, 7 and 8 respectively. The 16-byte and 32-byte cases read indices 15
 and 31 and must exit with 61 and 93 respectively. Selecting the middle byte of `[10, 20, 37]`
 must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
+
+For a three-byte array of known values, the patched backend also accepts a
+runtime `usize` register. Run the focused export check from the repository root
+with an existing AnTT binary and a fresh output path:
+
+```sh
+/usr/bin/python3 -B rattle/reference/stage0/macos/test.py --check-pick "$ANTT" "$OUT"
+```
+
+The same arm64 executable returns 10, 20 and 37 for indices 0, 1 and 2. The
+C host rejects other inputs before calling `pick`. Plain Rattle requires an
+in-bounds index; it specifies no out-of-range byte. The generated unsigned
+64-bit comparison skips `udf` only below three, then selects immediates without
+reading array memory. This is a native code check, not a proof.
 
 ## Private byte storage
 
