@@ -1,0 +1,10 @@
+fn decision(id: u8) -> u8 {
+    if id == 7 { 0 } else if id == 9 { 1 } else { 2 }
+}
+
+fn main() -> u8 {
+    if decision(7) != 0 { 11 }
+    else if decision(9) != 1 { 12 }
+    else if decision(42) != 2 { 13 }
+    else { 0 }
+}

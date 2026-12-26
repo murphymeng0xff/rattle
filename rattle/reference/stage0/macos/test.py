@@ -278,7 +278,7 @@ value = render_main mac mir
 ''', reject)
 
 
-def render_stdout(apple, nf, source):
+def render_example(apple, nf, source):
     core = (apple / 'core.rt').read_bytes()
     return probe(apple, nf, f'''
 from RattleReference.Prelude use accepted, refused
@@ -320,8 +320,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--emit-stdout', action='store_true',
-                        help='only emit assembly for stdout.rt, without linking or running it')
+    examples = parser.add_mutually_exclusive_group()
+    for name in ('stdout', 'allowlist'):
+        examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
+                              help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args()
     antt = str(args.antt.resolve(strict=True))
     output = args.output.resolve()
@@ -331,7 +333,7 @@ def main():
     for key in list(os.environ):
         if key.startswith('DYLD_'):
             del os.environ[key]
-    if not args.emit_stdout:
+    if not args.example:
         require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
     arrays = []
     for case, (values, index) in ARRAYS.items():
@@ -346,8 +348,8 @@ def main():
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
     )
-    if args.emit_stdout:
-        cases = [('stdout', Path(__file__).with_name('stdout.rt').read_text(), 66)]
+    if args.example:
+        cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     for case, program, expected in cases:
         directory = output / case
         directory.mkdir()
@@ -362,12 +364,12 @@ def main():
                        module, 'value'], cwd=root, timeout=180)
 
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
-                      *(['rattle/bootstrap/apple/core.rt'] if args.emit_stdout else []),
+                      *(['rattle/bootstrap/apple/core.rt'] if args.example else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        if args.emit_stdout:
-            assembly = render_stdout(back / 'rattle/bootstrap/apple', nf, source.read_bytes())
+        if args.example:
+            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes())
             (directory / 'generated.s').write_bytes(assembly.encode())
             return
         front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])

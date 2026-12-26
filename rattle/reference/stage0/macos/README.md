@@ -74,6 +74,43 @@ example="$work/results/stdout"
 printf '\nexit: %s\n' "$?"
 ```
 
+## Static allowlist example
+
+[`allowlist.rt`](allowlist.rt) uses a pure `decision(id: u8)` function. Only
+synthetic ID 7 is allowed (0). ID 9 is explicitly denied (1); all other IDs
+are denied by default (2). `main` checks 7, 9 and 42 in order, returning
+11, 12 or 13 on the first mismatch and 0 if all three checks pass.
+
+Use the same pinned Apple pipeline as the stdout example. From the repository
+root, with `TMPDIR` set to the scratch directory:
+
+```sh
+work=$(mktemp -d "$TMPDIR/allowlist.XXXXXX")
+python3 -I rattle/reference/stage0/macos/test.py --emit-allowlist "$ANTT" "$work/results"
+```
+
+The generator exited 0 and printed:
+
+```text
+allowlist back-archive 0
+allowlist back-extract 0
+allowlist Probe 0
+```
+
+After reviewing `generated.s`, link and run:
+
+```sh
+cd "$work/results/allowlist"
+TMPDIR="$PWD" clang -arch arm64 generated.s -o main
+arch -arm64 ./main
+printf 'exit: %s\n' "$?"
+```
+
+Both clang and the executable exited 0 without output; the shell printed
+`exit: 0`. `otool -tvV main` showed only `mov` and `ret`: the renderer
+resolved the fixed inputs during generation. This checks three examples,
+not runtime input handling or a proof for every ID.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
