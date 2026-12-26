@@ -930,6 +930,93 @@ bundle for an app launch). Command Line Tools alone and a macOS SDK do not
 establish these prerequisites. No SDK link, simulator launch, real-device
 connection, or toolchain installation was performed for this object check.
 
+## Runnable offline video-text CLI (macOS arm64)
+
+At baseline `c7217a713ac46c08745c7bb09316d0a19e80f9f1`, the targeted survey
+found the native Swift/C bridge and serial/concurrent `Replay` correlation above,
+but no text classifier or runnable title/description entry point in this directory.
+`education_cli.swift` adds a replaceable `TextClassifier` interface and reuses
+`Replay.play` / `Replay.receive`, the unchanged C header and the retained Rattle
+export. Every reported decision comes from native `education(7, purpose)`;
+Swift only classifies, validates inputs, correlates results and formats JSON.
+
+Build with the existing Apple tools and previously validated assembly (no Rattle
+regeneration or AnTT/proof run). Use a new output directory under an authorized
+scratch parent, with the MacBook lid open:
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/education_cli.py" "$ASSEMBLY" "$SCRATCH/text-cli"
+"$SCRATCH/text-cli/education-swift" --title 'Synthetic algebra lesson' \
+  --description 'Worked example: solve 2x + 3 = 7.'
+```
+
+The executable accepts `--title TEXT --description TEXT` and optional
+`--classification FILE.json`; `--help` prints usage. JSON `decision` is `allow`
+(放行), `deny` (禁止) or `pending` (待分类), with native policy result 0, 1 or 3.
+All three are successful CLI invocations (exit 0). Input/technical errors emit
+an `error` JSON object to stderr and exit 2, without a decision on stdout.
+
+The default **offline-synthetic-exact-rules-v1** is deliberately only two exact
+title/description fixtures: the algebra pair above is educational, and title
+`Synthetic dance clip` with description `Entertainment-only dance montage.`
+is noneducational. Every other pair remains pending, including empty descriptions
+and near matches. This is an end-to-end baseline, not general video understanding.
+Title must be nonblank; an empty description is valid but insufficient evidence.
+
+External classifiers can supply a UTF-8 JSON file, for example:
+
+```json
+{
+  "title": "Synthetic unknown",
+  "description": "No evidence.",
+  "purpose": "educational",
+  "evidence": "Synthetic caller assertion."
+}
+```
+
+Pass it with `--title 'Synthetic unknown' --description 'No evidence.'
+--classification /path/to/result.json`. Title and description must exactly match
+the current input; purpose must be `educational`, `noneducational` or `pending`.
+Missing/null/blank evidence retains pending; malformed files, mismatches and
+unsupported labels are errors. Evidence is an **unverified caller assertion**,
+not independent verification of a classifier's accuracy. Accepted classifications
+go through existing Replay token/session/first-result validation before Rattle.
+This synchronous CLI creates one process-local playback; it does not import
+arbitrary external replay tokens or implement a cross-process callback protocol.
+
+`classification_latency_ms` measures the monotonic local classify call, excluding
+build/startup/policy/formatting. External mode includes file reading and decoding,
+**not** the external model's earlier inference time. `input_tokens` and
+`output_tokens` are always JSON `null`: no tokenizer or API usage was collected.
+
+### Actual synthetic acceptance, 2026-12-26
+
+Actual configured model `openai/gpt-6.1-sol`; initial AppleClamshellState `No`.
+The build reused the existing assembly SHA-256
+`6e38420d8ea2c7687d637ed7a4fbfa9bd103567e4e8477d37d91a81362a6598b`.
+The existing driver verified arm64 Mach-O, defined `_education`, a direct
+`bl _education` instruction and unchanged input/executable hashes. Three built-in
+synthetic checks passed. Host SHA-256:
+`fa9bfa5c61d2a342f59ab8e5ed3b0c9342fb67daceed222125c01ecd2e863475`.
+
+`education_cli_test.py CLI_BINARY NEW_OUTPUT_DIRECTORY` then passed 15 actual
+process cases: offline allow/deny/unknown; external allow/deny/pending/missing and
+blank evidence; mismatched/unsupported/malformed/missing external files; missing,
+blank and duplicate options. Successful cases checked nonnegative latency, null
+token counts and native policy call counts (one pending, two completed).
+
+One directly usable command on the validation machine is:
+
+```sh
+/var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/text-cli-d5a07-run1/education-swift \
+  --title 'Synthetic algebra lesson' --description 'Worked example: solve 2x + 3 = 7.'
+```
+
+Build products, input fixtures, logs and evidence remain in authorized local
+scratch storage (`text-cli-d5a07-run1` and `text-cli-d5a07-acceptance`). No model
+network call, component installation, real device connection or proof was run.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

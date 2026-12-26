@@ -17,7 +17,7 @@ def sha256(path):
 
 def run_host(assembly, output, host='education_swift.swift',
              expected='same-process cases=6 passed', extra_sources=(), swift_flags=(),
-             static_library=False):
+             static_library=False, host_args=()):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -67,7 +67,7 @@ def run_host(assembly, output, host='education_swift.swift',
     pipeline.require('\tbl\t_education' in code, 'missing direct call to education')
     before = sha256(output / 'education-swift')
     text = pipeline.run(output, 'host-results',
-                        ['/usr/bin/arch', '-arm64', './education-swift'])
+                        ['/usr/bin/arch', '-arm64', './education-swift', *host_args])
     pipeline.require(text.endswith(expected), 'incomplete results')
     pipeline.require(before == sha256(output / 'education-swift'), 'host changed')
     pipeline.require(assembly_hash == sha256(assembly), 'input assembly changed')
