@@ -1,0 +1,86 @@
+-- Independent model of one serialized Replay.receive in education_replay.swift.
+-- Video IDs represent equality classes of synthetic names. Counters are unbounded.
+from Prim.Native.Nat use Ordering, compare, suc, zero, ℕ
+
+-- Cubical equality, without mounting a library in the sparse Stage 0 checkout.
+infix 4 ◌≡◌
+abbrev ◌≡◌ : {A : Type 0} → A → A → Type 0
+◌≡◌ {A = A} a b = (i : 𝕀) → A [ i = 0 ↦ a | i = 1 ↦ b ]
+
+abbrev refl : {A : Type 0} {x : A} → x ≡ x
+refl {x = x} = λ _. x
+
+data Bool : Type 0 where
+  false : Bool
+  true : Bool
+
+record Request : Type 0 where
+  session : ℕ
+  number : ℕ
+  video : ℕ
+
+data Playback : Type 0 where
+  idle : Playback
+  playing : (request : Request) (app : ℕ) (completed : Bool) (result : ℕ) → Playback
+
+record State : Type 0 where
+  current : Playback
+  policyCalls : ℕ
+  decisions : ℕ
+
+data Output : Type 0 where
+  silent : Output
+  emit : ℕ → Output
+
+abbrev Policy : Type 0
+Policy = ℕ → ℕ → ℕ
+
+same : Ordering → Bool → Bool
+same Ordering.eq rest = rest
+same Ordering.lt rest = false
+same Ordering.gt rest = false
+
+-- Correlation only: independent of completion, purpose and policy.
+matches : Playback → Request → Bool
+matches idle t = false
+matches (playing r app done result) t =
+  same (compare r.session t.session)
+    (same (compare r.number t.number) (same (compare r.video t.video) true))
+
+finish : Policy → State → Playback → ℕ → State × Output
+finish policy s idle purpose = (s, silent)
+finish policy s (playing r app true old) purpose = (s, silent)
+finish policy s (playing r app false old) zero = (s, silent)
+finish policy s (playing r app false old) (suc p) =
+  let d = policy app (suc p) in
+  (record { current = playing r app true d; policyCalls = suc s.policyCalls;
+            decisions = suc s.decisions }, emit d)
+
+receive : Policy → State → Request → ℕ → State × Output
+receive policy s t purpose = elim (matches s.current t) [
+  false ↦ (s, silent) | true ↦ finish policy s s.current purpose ]
+
+stale_preserves : (policy : Policy) (s : State) (t : Request) (purpose : ℕ) →
+  matches s.current t ≡ false → receive policy s t purpose ≡ (s, silent)
+unfolding receive
+stale_preserves policy s t purpose stale = rw stale
+
+abbrev b : Request
+b = record { session = 2; number = 2; video = 2 }
+
+-- Change one field at a time, including a superseded request in the same session.
+stale_examples :
+  let pending = playing b 7 false 3 in
+  (matches pending (record b { session = 1 }) ≡ false) ×
+  (matches pending (record b { number = 1 }) ≡ false) ×
+  (matches pending (record b { video = 1 }) ≡ false)
+unfolding matches same
+stale_examples = (refl, refl, refl)
+
+-- Current B, purpose 1: the policy result is both stored and emitted.
+current_emits : (policy : Policy) →
+  let s : State = record { current = playing b 7 false 3; policyCalls = 2; decisions = 0 } in
+  receive policy s b 1 ≡
+    (record { current = playing b 7 true (policy 7 1); policyCalls = 3; decisions = 1 }, emit (policy 7 1))
+unfolding receive matches same finish
+current_emits policy = refl

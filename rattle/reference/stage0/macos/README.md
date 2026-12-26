@@ -698,6 +698,28 @@ used; no old acceptance tests, regeneration or proof checks were run. Local
 logs, disassembly, binaries and per-run summaries remain in scratch storage;
 the hashes describe local repeatability, not a cross-toolchain guarantee.
 
+### Independent AnTT check of stale results
+
+From the repository root, with `ANTT` pointing to the existing checker:
+
+```sh
+"$ANTT" check --no-cache -j 1 --memory-limit 512MiB rattle/reference/stage0/macos/replay_model/src
+```
+
+This checks just [one module](replay_model/src/Lib.antt) with the native `nat`
+extension (16 declarations admitted, zero rejected, zero holes). `stale_preserves`
+states that for any policy, state, token and purpose, a missing playback or a
+token mismatch returns the identical state, including both counters, and
+`silent`. `stale_examples` checks session, request number and video mismatches
+separately. `current_emits` checks that matching unfinished B with purpose 1
+stores and emits the policy result, marks B complete and increments both counters.
+
+The model describes one serialized `Replay.receive` at `bd0181e2726c874cd12769562d9ae565f46021d8`.
+It uses natural numbers for video equality classes and numeric fields, omits
+token generation and overflow, and treats policy as a pure function. The Swift
+host calls the Rattle export; it neither runs this model nor has a checked
+equivalence to it. The theorem covers the specification only.
+
 ## Controlled concurrent synthetic replay
 
 The targeted survey at baseline `306d67dfe7bf68c3b6c904d9656d41f5ea7e59ed`
