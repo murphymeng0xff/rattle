@@ -443,6 +443,74 @@ does not implement another application's behavior. No real data, services,
 classification, OS enforcement, UI integration or iPadOS deployment was tested.
 The hashes are local repeatability observations, not cross-toolchain promises.
 
+## Static education library linked by Swift
+
+A targeted survey at baseline `e5a37a9c5ffb10bc0244e303f40b6c99eeb09dd4`
+found direct object linkage above, but no static archive driver under
+`rattle/reference/stage0`. [`education_static.py`](education_static.py) reuses
+the same validated export assembly, unchanged [`education.h`](education.h),
+and independent six-case [`education_swift.swift`](education_swift.swift) host.
+Apple clang assembles the export and Apple `libtool -static` packages that
+object as `libeducation.a`. Swift links **only the archive**, rather than the
+loose export object. No Rattle compiler, AnTT, package manager or downloaded
+toolchain is needed for this retained-assembly check.
+
+With `ASSEMBLY` pointing to an already validated `education/generated.s`,
+`SCRATCH` an existing authorized temporary root, and the lid open:
+
+```sh
+src="$PWD/rattle/reference/stage0/macos"
+/usr/bin/python3 -I -B "$src/education_static.py" "$ASSEMBLY" "$SCRATCH/static-run1"
+/usr/bin/python3 -I -B "$src/education_static.py" "$ASSEMBLY" "$SCRATCH/static-run2"
+```
+
+Both output directories must be new. The underlying Apple-tool link recipe,
+inside an existing fresh output directory, is:
+
+```sh
+/usr/bin/clang -arch arm64 -c "$ASSEMBLY" -o education.o
+ZERO_AR_DATE=1 /usr/bin/xcrun libtool -static -o libeducation.a education.o
+/usr/bin/ar -t libeducation.a
+/usr/bin/lipo -archs libeducation.a
+/usr/bin/nm -g libeducation.a
+/usr/bin/nm -u education.o
+/usr/bin/xcrun swiftc -module-cache-path "$PWD/module-cache" \
+  -import-objc-header "$src/education.h" "$src/education_swift.swift" \
+  libeducation.a -o education-swift
+/usr/bin/file education.o education-swift
+/usr/bin/nm -n education-swift
+/usr/bin/otool -tvV education-swift
+/usr/bin/arch -arm64 ./education-swift
+```
+
+The driver retains command output and a hash summary locally, checks lid state
+around subprocesses, and verifies a sole `education.o` payload (allowing Apple's
+`__.SYMDEF SORTED` index), archive architecture exactly `arm64`, defined
+`_education` in the archive and host, no undefined object dependencies, and
+a direct `bl _education` in the executable. It also checks unchanged assembly
+and executable hashes. Logs and build products should stay local.
+
+### Observed static-library validation, 2026-12-26
+
+Actual model `openai/gpt-6.1-sol`; initial `AppleClamshellState = No`.
+Two fresh-output runs passed all checks and the same six cases shown above.
+Assembly, object and executable hashes matched the preceding Swift table.
+Both static archives had SHA-256
+`893849e0f3f5a0b8a8c1717747a8e46e789cacab2d02ce7aa2cea7ef4b8a26f7`.
+`ZERO_AR_DATE=1` makes archive member dates deterministic; earlier exploratory
+runs without it produced different archive hashes despite identical object,
+executable and results. The first membership check also exposed Apple's
+symbol-table member, now explicitly recognized by the driver.
+
+This is a macOS ARM64 static archive and same-process C-ABI integration check
+using the installed Apple tools. It does not establish iOS/iPadOS compatibility,
+device deployment, a universal binary, a framework/XCFramework, app signing or
+OS-level enforcement. A static archive alone carries neither a Swift module
+nor a portable deployment-target guarantee; consumers supply the header and
+must rebuild and validate for their own SDK, target and ABI. The policy still
+uses synthetic caller-supplied bytes and performs no classification. These
+six cases and local repeatable hashes are not a proof or exhaustive ABI test.
+
 ## Synthetic playback event replay in Swift
 
 The targeted survey at baseline `46bcb31a0c39b6a754ac570251b26eec8c3f693b`

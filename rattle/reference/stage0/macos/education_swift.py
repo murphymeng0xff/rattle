@@ -16,7 +16,8 @@ def sha256(path):
 
 
 def run_host(assembly, output, host='education_swift.swift',
-             expected='same-process cases=6 passed', extra_sources=(), swift_flags=()):
+             expected='same-process cases=6 passed', extra_sources=(), swift_flags=(),
+             static_library=False):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -30,12 +31,33 @@ def run_host(assembly, output, host='education_swift.swift',
                  str(assembly), '-o', 'education.o'], timeout=30)
     fmt = pipeline.run(output, 'object-format', ['/usr/bin/file', 'education.o'])
     pipeline.require('Mach-O 64-bit object arm64' in fmt, 'wrong object format')
+    link_input = 'education.o'
+    if static_library:
+        os.environ['ZERO_AR_DATE'] = '1'
+        pipeline.run(output, 'archive', ['/usr/bin/xcrun', 'libtool', '-static',
+                     '-o', 'libeducation.a', 'education.o'])
+        members = pipeline.run(output, 'archive-members',
+                               ['/usr/bin/ar', '-t', 'libeducation.a'])
+        # Apple ar also lists the archive's linker symbol-table member.
+        objects = [name for name in members.splitlines()
+                   if name not in ('__.SYMDEF', '__.SYMDEF SORTED')]
+        pipeline.require(objects == ['education.o'], 'wrong archive members')
+        architecture = pipeline.run(output, 'archive-architecture',
+                                    ['/usr/bin/lipo', '-archs', 'libeducation.a'])
+        pipeline.require(architecture.strip() == 'arm64', 'wrong archive architecture')
+        symbols = pipeline.run(output, 'archive-symbols',
+                               ['/usr/bin/nm', '-g', 'libeducation.a'])
+        pipeline.require(' T _education' in symbols, 'missing archive education definition')
+        undefined = pipeline.run(output, 'object-undefined',
+                                 ['/usr/bin/nm', '-u', 'education.o'])
+        pipeline.require(not undefined.strip(), 'unexpected object dependencies')
+        link_input = 'libeducation.a'
     pipeline.run(output, 'swift-link', ['/usr/bin/xcrun', 'swiftc',
                  *swift_flags,
                  '-module-cache-path', str(output / 'module-cache'),
                  '-import-objc-header', str(source / 'education.h'),
                  str(source / host), *(str(source / name) for name in extra_sources),
-                 'education.o',
+                 link_input,
                  '-o', 'education-swift'], timeout=90)
     fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', 'education-swift'])
     pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
@@ -52,6 +74,8 @@ def run_host(assembly, output, host='education_swift.swift',
     evidence = {'assembly_sha256': assembly_hash,
                 'object_sha256': sha256(output / 'education.o'),
                 'host_sha256': before, 'results': text.splitlines()}
+    if static_library:
+        evidence['archive_sha256'] = sha256(output / 'libeducation.a')
     (output / 'summary.json').write_text(json.dumps(evidence, indent=2) + '\n')
     print(json.dumps(evidence, indent=2))
 
