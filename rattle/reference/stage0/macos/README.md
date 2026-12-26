@@ -25,6 +25,62 @@ baseline. Both commits and the blobs used by `git archive` must already be in th
 repository's object store. The second commit may be absent from a normal clone.
 The test does not fetch objects or invoke build scripts from either snapshot.
 
+### Obtaining the pinned source objects
+
+At documentation baseline `b2733be3e3ece48569f2e8903a9508a8c71c5d4d`,
+`test.py` pins these two independent snapshots:
+
+| Snapshot | Commit | Used by |
+| --- | --- | --- |
+| `BASE` | `3237c1496bb7566637d2bacf51c67d8c984d4e56` | Default regression frontend |
+| `APPLE` | `ddc716f99270bf677b37b4ac7c32371ebed834c1` | Every mode's Apple backend, including `--emit-education` |
+
+GitHub metadata checked on 2026-12-26 shows the personal fork
+`murphymeng0xff/rattle` advertising only `main` (at `BASE`) and
+`rattle-stage0-macos` (24 commits ahead of `BASE`). PR #3's head is `APPLE`,
+on `eugenebokhan/rattle:apple-arm64`, and is advertised by the upstream
+`anthropics/rattle` as `refs/pull/3/head`. `APPLE` is not an ancestor of either
+fork branch. An ordinary unfiltered fork clone therefore includes `BASE` but
+does not bring in the PR snapshot through its branch history. GitHub being
+able to display a commit in the fork network does not make it a local object.
+
+In an existing fork clone, the missing snapshot can be obtained with one
+explicit, pinned shallow fetch from the upstream repository:
+
+```sh
+git fetch --depth=1 --no-tags https://github.com/anthropics/rattle.git \
+  ddc716f99270bf677b37b4ac7c32371ebed834c1
+```
+
+This retrieves the snapshot without its parent history and does not change the
+checked-out branch. If a shallow clone also lacks `BASE`, fetch just that
+snapshot from the personal fork:
+
+```sh
+git fetch --depth=1 --no-tags https://github.com/murphymeng0xff/rattle.git \
+  3237c1496bb7566637d2bacf51c67d8c984d4e56
+```
+
+Commit existence alone is insufficient for a partial (`--filter=blob:none`)
+clone: the selected trees and blobs must also be local. These offline archive
+checks are a stronger, whole-snapshot check and execute no snapshot code:
+
+```sh
+git --no-lazy-fetch --no-replace-objects archive --output=/dev/null \
+  3237c1496bb7566637d2bacf51c67d8c984d4e56
+git --no-lazy-fetch --no-replace-objects archive --output=/dev/null \
+  ddc716f99270bf677b37b4ac7c32371ebed834c1
+```
+
+An independent, unfiltered `--depth=25 --single-branch --no-checkout` clone of
+the fork's `rattle-stage0-macos` at the documentation baseline contained `BASE`
+and lacked `APPLE`. After the single upstream fetch above, both whole-snapshot
+archive checks and the generator's exact selected-path archives succeeded with
+lazy fetching disabled. No full history was downloaded. This verifies source
+object availability only; a locally built compatible `ANTT`, Apple tools and
+the retained validated assembly required by the Swift examples are separate
+prerequisites. Generation, execution and proof checking were not rerun here.
+
 ```sh
 work=$(mktemp -d)
 /usr/bin/python3 -I rattle/reference/stage0/macos/test.py "$ANTT" "$work/results"
