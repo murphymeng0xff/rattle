@@ -456,6 +456,91 @@ used; no old acceptance tests, regeneration or proof checks were run. Local
 logs, disassembly, binaries and per-run summaries remain in scratch storage;
 the hashes describe local repeatability, not a cross-toolchain guarantee.
 
+## Controlled concurrent synthetic replay
+
+The targeted survey at baseline `306d67dfe7bf68c3b6c904d9656d41f5ea7e59ed`
+found that `education_replay.swift` explicitly assumed a serial event stream.
+[`education_concurrent.swift`](education_concurrent.swift) wraps that same `Replay`
+state machine in `ConcurrentReplay`, a Swift actor. Token validation, the existing
+linked Rattle `education` call and state commit have no intervening suspension.
+Swift handles event identity and isolation; Rattle still supplies every policy
+result. The serial checks have a conditional entry point so the concurrent host
+can reuse the state machine without executing the earlier checks.
+
+[`education_concurrent.py`](education_concurrent.py) reuses `education_swift.py`
+and the previously validated export assembly. From the repository root:
+
+```sh
+# ASSEMBLY is the existing validated education/generated.s; do not regenerate it.
+# SCRATCH is an authorized TMPDIR/opencode directory; each output must be new.
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_concurrent.py \
+  "$ASSEMBLY" "$SCRATCH/concurrent-run1"
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_concurrent.py \
+  "$ASSEMBLY" "$SCRATCH/concurrent-run2"
+```
+
+The runner uses Swift 6 language mode and complete strict-concurrency checking,
+checks the lid before each step and links the same-process arm64 export. It
+checks object/executable format, the defined `_education` symbol, a direct
+`bl _education`, unchanged input/executable hashes and the final success marker.
+It invokes neither generation nor the old acceptance/proof suites.
+
+Continuation gates park every participant before release; no `sleep`, polling,
+timeout-based scheduling or expected winning callback is used. Each of 64 rounds
+contains these eight scenarios:
+
+1. Sixteen identical callbacks: exactly one completed result and one completion
+   policy call; all subsequent callbacks preserve the entire snapshot.
+2. Sixteen conflicting allow/deny callbacks: either legal winner is accepted,
+   exactly once, and the stored Rattle result matches that winner.
+3. Switching A to B: two waves of sixteen old callbacks are released while B is
+   pending and after B's decision, preserving playback and both counters.
+4. Returning to the same video with a new session: the same two-wave checks.
+5. Retrying within one session: the same two-wave checks for the superseded request.
+6. A callback racing a video switch: either actor order is legal; the new pending
+   state survives, the new decision is accepted, and a later old callback is inert.
+7. A callback racing a retry: the same legal-order and stale-result invariants.
+8. Fifteen pending notifications racing one completed callback: only the completed
+   callback is accepted and only it makes a completion policy call.
+
+### Observed validation, 2026-12-26
+
+Actual model `openai/gpt-6.1-sol`; initial `AppleClamshellState = No`.
+Two independent fresh-output final runs passed all 512 scenario executions,
+compilation, linking, format, symbol and direct-call checks. Both ended with:
+
+```text
+controlled concurrent scenarios=8 rounds=64 passed
+```
+
+After resuming from the lid-closed pause, two more fresh-output concurrent-only
+runs rebuilt the current sources and reproduced all three hashes below and the
+same success marker. This ties the retained earlier evidence to the current
+implementation without rerunning the earlier acceptance or proof checks.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Existing export assembly | `6e38420d8ea2c7687d637ed7a4fbfa9bd103567e4e8477d37d91a81362a6598b` |
+| Assembled export object | `8b28b8746b4eb81c1b55b2e2a09292f203b85109aa53c401f9bbd793a0a4cc5d` |
+| Linked concurrent host | `010b5dd69739d511b39740cb61f538492cb21e8d33ad8093b66d858577f962b0` |
+
+The earlier serial entry point was typechecked only, not executed. An initial
+build exposed Swift's rejection of top-level expressions even in the inactive
+conditional branch under `-parse-as-library`; the conditional serial entry point
+fixes that integration issue. Initial and final local evidence is retained.
+
+Boundaries: these are controlled synthetic callback/transition scenarios, not an
+exhaustive scheduler exploration, a data-race detector run or a formal proof.
+Gates force stale callbacks on both sides of the new decision; unconstrained
+transition races do not require both actor orders to occur. Requests remain
+process-local and checked integer increments trap on overflow. Callers must use
+the actor to obtain isolation; this is not a real UI/device integration. Pending,
+unsupported and preserve remain symbolic results, and first-result-wins is only
+the existing synthetic replay convention, not a product default. No real devices,
+business data, APIs or models were connected. Logs, paths, module caches, objects,
+binaries and summaries stay in authorized local scratch storage; these hashes
+establish local repeatability rather than a cross-toolchain guarantee.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

@@ -16,7 +16,7 @@ def sha256(path):
 
 
 def run_host(assembly, output, host='education_swift.swift',
-             expected='same-process cases=6 passed'):
+             expected='same-process cases=6 passed', extra_sources=(), swift_flags=()):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -31,9 +31,11 @@ def run_host(assembly, output, host='education_swift.swift',
     fmt = pipeline.run(output, 'object-format', ['/usr/bin/file', 'education.o'])
     pipeline.require('Mach-O 64-bit object arm64' in fmt, 'wrong object format')
     pipeline.run(output, 'swift-link', ['/usr/bin/xcrun', 'swiftc',
+                 *swift_flags,
                  '-module-cache-path', str(output / 'module-cache'),
                  '-import-objc-header', str(source / 'education.h'),
-                 str(source / host), 'education.o',
+                 str(source / host), *(str(source / name) for name in extra_sources),
+                 'education.o',
                  '-o', 'education-swift'], timeout=90)
     fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', 'education-swift'])
     pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
