@@ -926,18 +926,19 @@ and 31 and must exit with 61 and 93 respectively. Selecting the middle byte of `
 must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
 
-For a three-byte array of known values, the patched backend also accepts a
-runtime `usize` register. Run the focused export check from the repository root
+For `[u8; N]` with known values and `N` from 2 through 4, the patched backend
+also accepts a runtime `usize` register. Run the focused export check from the repository root
 with an existing AnTT binary and a fresh output path:
 
 ```sh
 /usr/bin/python3 -B rattle/reference/stage0/macos/test.py --check-pick "$ANTT" "$OUT"
 ```
 
-The same arm64 executable returns 10, 20 and 37 for indices 0, 1 and 2. The
-C host rejects other inputs before calling `pick`. Plain Rattle requires an
+One arm64 executable checks every valid index of `[11, 22]`, `[10, 20, 37]`
+and `[0, 128, 255, 42]`, plus the constant middle byte 20. The C host rejects
+an index equal to the selected length before calling the export. Plain Rattle requires an
 in-bounds index; it specifies no out-of-range byte. The generated unsigned
-64-bit comparison skips `udf` only below three, then selects immediates without
+64-bit comparison skips `udf` only below the array length, then selects immediates without
 reading array memory. This is a native code check, not a proof.
 
 ## Private byte storage

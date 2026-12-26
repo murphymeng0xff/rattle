@@ -299,10 +299,17 @@ def check_pick(directory, assembly):
     (directory / 'pick.s').write_text(assembly)
     (directory / 'host.c').write_text('''#include <stdint.h>
 #include <stdio.h>
+extern uint8_t pick2(size_t i);
 extern uint8_t pick(size_t i);
+extern uint8_t pick4(size_t i);
+extern uint8_t fixed(size_t i);
 int main(int argc, char **argv) {
-    if (argc != 2 || argv[1][0] < '0' || argv[1][0] > '2' || argv[1][1]) return 2;
-    printf("%u\\n", (unsigned)pick((size_t)(argv[1][0] - '0')));
+    if (argc != 3 || argv[1][0] < '2' || argv[1][0] > '4' || argv[1][1]) return 2;
+    if (argv[2][0] < '0' || argv[2][0] >= argv[1][0] || argv[2][1]) return 2;
+    size_t i = (size_t)(argv[2][0] - '0');
+    unsigned value = argv[1][0] == '2' ? pick2(i) : argv[1][0] == '3' ? pick(i) : pick4(i);
+    if (argv[1][0] == '3' && fixed(i) != 20) return 1;
+    printf("%u\\n", value);
     return 0;
 }
 ''')
@@ -310,13 +317,17 @@ int main(int argc, char **argv) {
     fmt = run(directory, 'format', ['/usr/bin/file', 'pick'])
     require('Mach-O 64-bit executable arm64' in fmt, 'wrong executable format')
     code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'pick'])
-    body = code.split('_pick:\n', 1)[1].split('_main:', 1)[0]
-    require(re.search(r'mov\s+x(\d+), #0x3\s+\w+\s+cmp\s+x0, x\1\s+\w+\s+b\.lo\s+\w+\s+\w+\s+udf\b', body),
-            'missing unsigned index guard')
-    for i, expected in enumerate((10, 20, 37)):
-        actual = run(directory, f'index-{i}', ['./pick', str(i)])
-        require(actual == str(expected), f'pick({i}) returned {actual}')
-    run(directory, 'host-reject', ['./pick', '3'], expected=2)
+    for name, values in [('pick2', (11, 22)), ('pick4', (0, 128, 255, 42)), ('pick', (10, 20, 37))]:
+        n = len(values)
+        body = code.split(f'_{name}:\n', 1)[1].split('\n_', 1)[0]
+        guard = re.search(rf'mov\s+x(\d+), #0x{n}\s+\w+\s+cmp\s+x0, x\1\s+'
+                          r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
+        require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
+        require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+        for i, expected in enumerate(values):
+            actual = run(directory, f'{name}-{i}', ['./pick', str(n), str(i)])
+            require(actual == str(expected), f'{name}({i}) returned {actual}')
+        run(directory, f'{name}-host-reject', ['./pick', str(n), str(n)], expected=2)
 
 
 def link_and_run(directory, assembly, expected):
@@ -349,7 +360,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='run the three-byte runtime index export')
+    examples.add_argument('--check-pick', action='store_true', help='run the two- to four-byte runtime index exports')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -381,9 +392,24 @@ def main():
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     if args.check_pick:
         cases = [('pick', '''#[unsafe(no_mangle)]
+pub extern "C" fn pick2(i: usize) -> u8 {
+    let a: [u8; 2] = [11, 22];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn pick4(i: usize) -> u8 {
+    let a: [u8; 4] = [0, 128, 255, 42];
+    a[i]
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn pick(i: usize) -> u8 {
     let a: [u8; 3] = [10, 20, 37];
     a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn fixed(i: usize) -> u8 {
+    let a: [u8; 3] = [10, 20, 37];
+    a[1]
 }
 ''', None)]
     for case, program, expected in cases:
