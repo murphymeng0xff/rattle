@@ -750,6 +750,36 @@ as in `current_emits` with `policy 7 1 = 0`. These are executable tests against
 the independent model. No checked refinement connects `stale_preserves` to
 the Rattle source, generated code, FFI or Swift state transition.
 
+### Checking the two numeric fields on the actual MIR
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/mir" --check-replay-mir
+shasum -a 256 "$SCRATCH/mir/replay/Lower.out" "$SCRATCH/mir/replay/generated.s"
+```
+
+This uses the same combined input as `--emit-replay` and the pinned Apple
+`lower_exports mac`. Following the Apple `build.sh` procedure, the driver
+retains the normal form in `Lower.out` and inserts the complete `accepted`
+payload into [ReplayMir.antt.in](ReplayMir.antt.in). The renderer and theorem
+use that same `mir`. The `exports` equality checks that `replay_matches` is
+entry 39. `ReplayMir.log` records a separate `antt check --no-cache` of
+`back/rattle/bootstrap/apple/src/Probe.antt` (7 declarations admitted, zero
+rejected, zero holes; native `nat`, `char`, `string`).
+
+For all four inputs below 2^64, `correct` proves that `Darwin.pure_run` on
+the MIR invocation returns the `u8` given by `ReplayModel.id_byte`, shared
+with the model's `matches`. `spec` and `matches_iff` establish that this byte
+is 1 exactly when both session and request number agree, and 0 otherwise.
+The theorem starts at the concrete MIR. Source lowering and reinsertion are
+build steps; the proof does not cover video equality, Swift, FFI, the policy
+or ARM64 execution.
+
+At `176c64dac8cf5e7102ecdb03886d26234dae5283` the two runs had identical
+`Lower.out` (SHA-256 `3ef6eefe5305568ad4ec44d423f10b30f268fee3c3a9f86d00a4860ed43e4395`).
+`generated.s` matched the earlier native replay input byte for byte
+(`005e6f344e7e1b4e60be75c80fa22c03142158b7f89f3d7fbf85fa37478f277c`).
+
 ## Controlled concurrent synthetic replay
 
 The targeted survey at baseline `306d67dfe7bf68c3b6c904d9656d41f5ea7e59ed`

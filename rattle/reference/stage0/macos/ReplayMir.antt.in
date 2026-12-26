@@ -1,0 +1,59 @@
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from RattleApple use render_exports, export_program
+from RattleApple.MachO use linked
+from RattleApple.Darwin use pure_run
+from RattleApple.Word use by_cases, fits_word, positive_test
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use enter
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use int, u64, u8
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, int
+from RattleReference.Encoding.BuiltIn use Definition
+from RattleReference.Prelude use Text, text
+from RattleTrees.Proofs.Tree use root-node, pure-bind, bind_assoc
+from ReplayModel use id_byte
+from native.Bool use eqb
+from native.Nat use mod-eq_of_lt
+from std.Bool use cond, ◌&&◌
+from std.Logic use ◌↔◌
+from std.Path use refl, ◌≡◌
+
+-- The driver inserts the entire accepted payload of lower_exports, including both definitions.
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+exports : mir.0 ≡ [ (text "education", 38), (text "replay_matches", 39) ]
+exports = refl
+
+value : Option (String × String)
+value = render_exports linked mac mir
+
+abbrev run : ℕ → ℕ → ℕ → ℕ → Option Value
+run s n t m =
+  let program = export_program mac mir in
+  pure_run program (enter program (call (record { id = 39; generic_args = [] })
+    [ int u64 (pos s), int u64 (pos n), int u64 (pos t), int u64 (pos m) ] (scalar (int u8))))
+
+spec : (s n t m : ℕ) → id_byte s n t m ≡ cond (eqb s t && eqb n m) 1 0
+spec s n t m = grind_qf
+
+matches_iff : (s n t m : ℕ) → (id_byte s n t m ≡ 1) ↔ ((s ≡ t) × (n ≡ m))
+matches_iff s n t m = grind_qf (spec s n t m)
+
+correct : (s n t m : ℕ) → s < 2 ^ 64 → n < 2 ^ 64 → t < 2 ^ 64 → m < 2 ^ 64 →
+  run s n t m ≡ std.Option.some (int u8 (pos (id_byte s n t m)))
+correct s n t m bs bn bt bm = rw (spec s n t m) (
+  by_cases (eqb s t) (λ a. by_cases (eqb n m)
+    (λ b. simp (root-node, pure-bind, bind_assoc,
+      fits_word u64 bs, fits_word u64 bn, fits_word u64 bt, fits_word u64 bm,
+      mod-eq_of_lt bs, mod-eq_of_lt bn, mod-eq_of_lt bt, mod-eq_of_lt bm,
+      positive_test eqb s t (a tt), positive_test eqb n m (b tt), a tt, b tt))
+    (λ b. simp (root-node, pure-bind, bind_assoc,
+      fits_word u64 bs, fits_word u64 bn, fits_word u64 bt, fits_word u64 bm,
+      mod-eq_of_lt bs, mod-eq_of_lt bn, mod-eq_of_lt bt, mod-eq_of_lt bm,
+      positive_test eqb s t (a tt), positive_test eqb n m (b tt), a tt, b tt)))
+    (λ a. simp (root-node, pure-bind, bind_assoc,
+      fits_word u64 bs, fits_word u64 bn, fits_word u64 bt, fits_word u64 bm,
+      mod-eq_of_lt bs, mod-eq_of_lt bn, mod-eq_of_lt bt, mod-eq_of_lt bm,
+      positive_test eqb s t (a tt), a tt)))

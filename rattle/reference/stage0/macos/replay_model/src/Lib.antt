@@ -35,17 +35,19 @@ data Output : Type 0 where
 abbrev Policy : Type 0
 Policy = ℕ → ℕ → ℕ
 
-same : Ordering → Bool → Bool
-same Ordering.eq rest = rest
-same Ordering.lt rest = false
-same Ordering.gt rest = false
+-- The two numeric comparisons implemented by the Rattle export.
+abbrev pub id_byte : ℕ → ℕ → ℕ → ℕ → ℕ
+id_byte s n t m = elim (compare s t) [
+  Ordering.eq ↦ elim (compare n m) [ Ordering.eq ↦ 1 | Ordering.lt ↦ 0 | Ordering.gt ↦ 0 ]
+  | Ordering.lt ↦ 0 | Ordering.gt ↦ 0 ]
 
 -- Correlation only: independent of completion, purpose and policy.
 matches : Playback → Request → Bool
 matches idle t = false
 matches (playing r app done result) t =
-  same (compare r.session t.session)
-    (same (compare r.number t.number) (same (compare r.video t.video) true))
+  elim (id_byte r.session r.number t.session t.number) [
+    zero ↦ false | suc _ ↦ elim (compare r.video t.video) [
+      Ordering.eq ↦ true | Ordering.lt ↦ false | Ordering.gt ↦ false ] ]
 
 finish : Policy → State → Playback → ℕ → State × Output
 finish policy s idle purpose = (s, silent)
@@ -74,7 +76,7 @@ stale_examples :
   (matches pending (record b { session = 1 }) ≡ false) ×
   (matches pending (record b { number = 1 }) ≡ false) ×
   (matches pending (record b { video = 1 }) ≡ false)
-unfolding matches same
+unfolding matches
 stale_examples = (refl, refl, refl)
 
 -- Current B, purpose 1: the policy result is both stored and emitted.
@@ -82,5 +84,5 @@ current_emits : (policy : Policy) →
   let s : State = record { current = playing b 7 false 3; policyCalls = 2; decisions = 0 } in
   receive policy s b 1 ≡
     (record { current = playing b 7 true (policy 7 1); policyCalls = 3; decisions = 1 }, emit (policy 7 1))
-unfolding receive matches same finish
+unfolding receive matches finish
 current_emits policy = refl
