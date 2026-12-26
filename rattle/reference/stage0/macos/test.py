@@ -389,6 +389,11 @@ pub extern "C" fn host5(a: u8, b: u8, c: u8, d: u8, e: u8, i: usize) -> u8 {
     bytes[i]
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn host6(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, i: usize) -> u8 {
+    let bytes: [u8; 6] = [a, b, c, d, e, f];
+    bytes[i]
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn host7(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, i: usize) -> u8 {
     let bytes: [u8; 7] = [a, b, c, d, e, f, g];
     bytes[i]
@@ -417,6 +422,7 @@ extern uint8_t pick_quad(uint8_t a, uint8_t b, uint8_t c, uint8_t d, size_t i);
 extern uint8_t quad_mixed(uint8_t a, uint8_t b, size_t i);
 extern uint8_t quad_repeat(uint8_t a, uint8_t b, size_t i);
 extern uint8_t host5(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, size_t);
+extern uint8_t host6(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, size_t);
 extern uint8_t host7(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, size_t);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
@@ -431,7 +437,7 @@ static int decimal(const char *s) {{
     return value;
 }}
 int main(int argc, char **argv) {{
-    if (argc == 7 || argc == 9) {{
+    if (argc >= 7 && argc <= 9) {{
         int n = argc - 2, i = decimal(argv[argc - 1]);
         if (i < 0 || i >= n) return 2;
         uint8_t v[7];
@@ -440,8 +446,13 @@ int main(int argc, char **argv) {{
             if (byte < 0) return 2;
             v[j] = byte;
         }}
-        unsigned value = n == 5 ? host5(v[0], v[1], v[2], v[3], v[4], i)
-                                : host7(v[0], v[1], v[2], v[3], v[4], v[5], v[6], i);
+        unsigned value;
+        switch (n) {{
+        case 5: value = host5(v[0], v[1], v[2], v[3], v[4], i); break;
+        case 6: value = host6(v[0], v[1], v[2], v[3], v[4], v[5], i); break;
+        case 7: value = host7(v[0], v[1], v[2], v[3], v[4], v[5], v[6], i); break;
+        default: return 2;
+        }}
         printf("%u\\n", value);
         return 0;
     }}
@@ -508,7 +519,7 @@ int main(int argc, char **argv) {{
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
 
-    for n in (5, 7):
+    for n in (5, 6, 7):
         name = f'host{n}'
         check_guard(name, n, n)
         for case, values in enumerate(((0, 255, 7, 128, 61, 93, 201), (254, 53, 127, 0, 255, 8, 19))):

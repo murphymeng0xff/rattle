@@ -117,7 +117,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    elim (traverse (λ op. elim op [ copy id ↦ read_byte env id | _ ↦ none ]) args) [
 +        some xs ↦ some (array_value i xs)
 +      | none ↦ do
-+          _ ← only_if ((leb 2 n && leb n 5) || eqb n 7) tt
++          _ ← only_if (leb 2 n && leb n 7) tt
 +          -- Sources are read-only until a branch selects one, so they may alias.
 +          sources ← traverse (λ op. elim op [ copy id ↦ byte_source env id | _ ↦ none ]) args
 +          some (byte_sources i sources) ]
