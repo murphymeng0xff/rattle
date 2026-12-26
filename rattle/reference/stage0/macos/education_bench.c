@@ -8,9 +8,12 @@ extern uint8_t education(uint8_t, uint8_t);
 #ifdef CHECK_INDEX
 extern uint8_t education_index(uint8_t, uint8_t);
 #define comparison education_index
+#define CHECK_ONLY
 #else
 extern uint8_t education_c(uint8_t, uint8_t);
 #define comparison education_c
+#endif
+#ifndef CHECK_ONLY
 typedef uint8_t (*policy)(uint8_t, uint8_t);
 static policy volatile selected;
 static volatile uint64_t sink;
@@ -50,7 +53,7 @@ int main(void) {
            ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n", mismatches,
            histogram[0], histogram[1], histogram[2], histogram[3], histogram[4]);
     if (mismatches) return 1;
-#ifdef CHECK_INDEX
+#ifdef CHECK_ONLY
     return 0;
 #else
     if (batch(education, 16) != batch(education_c, 16)) return 2;

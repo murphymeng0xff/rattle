@@ -278,7 +278,10 @@ value = render_main mac mir
 ''', reject)
 
 
-def render_example(apple, nf, source, *, exports=False):
+def render_example(apple, nf, source, *, exports=False, modules=()):
+    files = [f'([], {byte_list(source)})']
+    for module in modules:
+        files.append(f'([ {byte_list(module.stem.encode())} ], {byte_list(module.read_bytes())})')
     core = (apple / 'core.rt').read_bytes()
     lower = 'lower_exports' if exports else 'lower_main'
     render = 'render_exports linked' if exports else 'render_main'
@@ -288,7 +291,7 @@ from RattleApple.MachO use linked
 from RattleReference.Prelude use accepted, refused
 
 value : Option (String × String)
-value = elim ({lower} mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
+value = elim ({lower} mac {byte_list(core)} [ {', '.join(files)} ]) [
   | accepted mir ↦ {render} mac mir
   | refused _ ↦ none
 ]
@@ -615,18 +618,20 @@ def link_and_run(directory, assembly, expected):
     run(directory, 'run', ['/usr/bin/arch', '-arm64', './main'], timeout=5, expected=expected)
 
 
-def check_education_index(output):
+def check_education(output, *, indexed):
     clang = ['/usr/bin/clang', '-arch', 'arm64']
-    for name in ('education', 'education_index'):
+    host = Path(__file__).resolve().with_name('education_bench.c')
+    comparison = (['-DCHECK_INDEX', 'education_index/policy.o'] if indexed else
+                  ['-DCHECK_ONLY', str(host.with_name('education_reference.c'))])
+    for name in (('education', 'education_index') if indexed else ('education',)):
         directory = output / name
         run(directory, 'assemble', clang + ['-c', 'generated.s', '-o', 'policy.o'])
         layout = run(directory, 'sections', ['/usr/bin/size', '-m', 'policy.o'])
         sections = re.findall(r'Section (.+): (\d+)', layout)
         require(len(sections) == 1 and sections[0][0] == '(__TEXT, __text)', 'unexpected sections: ' + layout)
         print(f'{name}: code={sections[0][1]} bytes data=0 bytes')
-    host = Path(__file__).resolve().with_name('education_bench.c')
-    run(output, 'link', clang + ['-O2', '-fno-lto', '-DCHECK_INDEX', str(host),
-        'education/policy.o', 'education_index/policy.o', '-o', 'compare'], timeout=30)
+    run(output, 'link', clang + ['-O2', '-fno-lto', str(host),
+        'education/policy.o', *comparison, '-o', 'compare'], timeout=30)
     run(output, 'code', ['/usr/bin/otool', '-tvV', 'compare'])
     result = run(output, 'pairs', ['/usr/bin/arch', '-arm64', './compare'])
     require(result == 'pairs=65536 mismatches=0 histogram=1,1,65280,1,253', result)
@@ -640,6 +645,7 @@ def main():
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
+    examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -669,6 +675,9 @@ def main():
     )
     if args.example:
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
+    if args.check_education_modules:
+        sources = Path(__file__).with_name('education_modules')
+        cases = [('education', (sources / 'education.rt').read_text(), None)]
     if args.check_pick:
         cases = [('pick', pick_source(), None)]
     if args.check_education_index:
@@ -687,7 +696,7 @@ def main():
                        '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                        module, 'value'], cwd=root, timeout=180)
 
-        example = args.example or args.check_education_index
+        example = args.example or args.check_education_index or args.check_education_modules
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
                       *(['rattle/bootstrap/apple/core.rt'] if example or args.check_pick else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
@@ -697,7 +706,12 @@ def main():
             run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
                 str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
         if example:
-            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(),
+            modules = []
+            if args.check_education_modules:
+                rule = directory / 'purpose.rt'
+                rule.write_bytes((sources / rule.name).read_bytes())
+                modules.append(rule)
+            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
                                       exports=case in ('decision', 'education', 'education_index'))
             (directory / 'generated.s').write_bytes(assembly.encode())
             continue
@@ -712,8 +726,8 @@ def main():
             link_and_run(directory, assembly, expected)
         else:
             print(case, 'rejected', flush=True)
-    if args.check_education_index:
-        check_education_index(output)
+    if args.check_education_index or args.check_education_modules:
+        check_education(output, indexed=args.check_education_index)
 
 
 if __name__ == '__main__':

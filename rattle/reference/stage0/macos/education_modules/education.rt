@@ -1,0 +1,10 @@
+// Synthetic app 7 represents YouTube; no real application identifiers are read.
+// Purpose: 0 = pending classification, 1 = educational, 2 = non-educational.
+// Result: 0 = allow, 1 = deny, 2 = preserve behavior, 3 = pending,
+//         4 = unsupported purpose (not a product default).
+mod purpose;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn education(app: u8, purpose: u8) -> u8 {
+    if app == 7 { purpose::classify(purpose) } else { 2 }
+}

@@ -362,6 +362,25 @@ The binary hash is a local reproducibility observation, not a cross-toolchain
 promise. Local `bench-results.out` and `bench-code.out` preserve detailed evidence;
 logs contain paths and should remain local.
 
+## Two-file education policy
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/test.py \
+  --check-education-modules "$ANTT" "$SCRATCH/education-modules-run1"
+```
+
+Use a fresh output directory. In `education_modules/`, `education.rt` exports
+`education` and calls `purpose.rt` via `purpose::classify` only for synthetic
+app 7. The driver passes the root and child as separate files in one crate to
+the pinned Apple `lower_exports`. `--emit-education` still uses the original
+single file. The ARM64 host compares every byte pair with `education_reference.c`
+without timing. Pending returns 3, unknown purposes return 4, and other apps
+always return 2. Expected `pairs.out`:
+
+```text
+pairs=65536 mismatches=0 histogram=1,1,65280,1,253
+```
+
 ## Indexed education policy versus branches
 
 ```sh
