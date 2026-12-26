@@ -152,8 +152,49 @@ It verifies ARM64 Mach-O format, the defined `_education` symbol, a direct
 before and after native execution; the reused build helper monitors the lid
 while tools run. Reports contain source hashes and IDs, not local paths.
 Build products, disassembly and logs stay in the new scratch directory.
-The retained generated assembly is a local prerequisite, not a new tracked
-build artifact; absence of that artifact prevents this reproduction.
+The generated assembly is a local prerequisite, not a tracked build artifact.
+If no retained export is available, the existing generation entry below supplies
+both `generated.s` and its adjacent `main.rt` from the current `education.rt`.
+
+### Fresh generation and replay
+
+Verified from baseline `985ed3c15df2a4a688c5ab2fbdc3c52bb3c315e6` on
+2026-12-26 by `openai/gpt-6.1-sol`, with `AppleClamshellState = No` throughout.
+The existing commands suffice; no generator or replay changes are required.
+Set `ANTT` to an existing native AnTT executable and `SCRATCH` to an existing
+authorized temporary root. From the repository root, choose two output names
+that do not already exist:
+
+```sh
+src=rattle/reference/stage0/macos
+for run in fresh-purpose-run1 fresh-purpose-run2; do
+  /usr/bin/python3 -I -B "$src/test.py" --emit-education \
+    "$ANTT" "$SCRATCH/$run" || break
+  /usr/bin/python3 -I -B "$src/purpose_eval/replay.py" \
+    "$SCRATCH/$run/education/generated.s" "$SCRATCH/$run/native" || break
+done
+cmp "$SCRATCH/fresh-purpose-run1/education/generated.s" \
+    "$SCRATCH/fresh-purpose-run2/education/generated.s"
+cmp "$SCRATCH/fresh-purpose-run1/native/report.json" \
+    "$SCRATCH/fresh-purpose-run2/native/report.json"
+```
+
+`test.py --emit-education` creates a new output tree, copies the current source,
+exports the pinned Apple backend revision recorded in `test.py`, and evaluates
+its `Probe` with AnTT to render ARM64 assembly. It does not run the default
+acceptance cases or a proof suite. Each replay above uses its own freshly
+generated export and source; neither depends on a prior run's artifacts.
+The existing replay hash pin remains enforced.
+
+Both fresh runs produced the assembly hash documented above and byte-identical
+reports with SHA-256
+`cfe801a3b23215030f0101610d871d53fd3548e6082fe84c3b90b2855f9cd824`.
+Policy-versus-prediction differences were **0/16**; all **6/6** pending inputs
+(`E3`, `M1`, `M4`, `N3`, `U2`, `U4`) remained code 3. The eight ABI boundaries,
+ID-order invariance, empty/truncated transport and saved scoring checks passed.
+The prediction-versus-reference differences and limitations below still apply;
+this establishes reproducible generation and native policy fidelity, not
+classification accuracy or real playback enforcement.
 
 ### Separate results and boundaries
 
