@@ -245,26 +245,17 @@ value = (main_id seen, translate_batch seen app.count seen.count)
     return entry, definitions
 
 
-def render(apple, nf, entry, definitions, reject):
+def probe(apple, nf, body, reject=False):
     lib = apple / 'src/Lib.antt'
     lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Probe\n', 1))
-    body = f'''
+    rendered = nf('Probe', apple, '''
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from std.List use List, [], ◌∷◌
-from std.Option use Option
-from RattleReference.Encoding.BuiltIn use Definition, of_code
-use RattleLanguage.Syntax as Mir
+from std.Option use Option, none
 from RattleApple.MachO use mac
-from RattleApple use render_main
-
-abbrev mir : ℕ × List Definition
-mir = ({entry}, {definitions})
-
-value : Option (String × String)
-value = render_main mac mir
-'''
-    rendered = nf('Probe', apple, body)
+from RattleApple use lower_main, render_main
+''' + body)
     if reject:
         require(rendered == 'std.Option.none', 'expected rejection; see Probe.out')
         return None
@@ -272,6 +263,32 @@ value = render_main mac mir
     require(match, 'unexpected render_main result; see Probe.out')
     assembly, _ = json.loads('[' + match[1] + ']')
     return assembly
+
+
+def render(apple, nf, entry, definitions, reject):
+    return probe(apple, nf, f'''
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+use RattleLanguage.Syntax as Mir
+
+abbrev mir : ℕ × List Definition
+mir = ({entry}, {definitions})
+
+value : Option (String × String)
+value = render_main mac mir
+''', reject)
+
+
+def render_stdout(apple, nf, source):
+    core = (apple / 'core.rt').read_bytes()
+    return probe(apple, nf, f'''
+from RattleReference.Prelude use accepted, refused
+
+value : Option (String × String)
+value = elim (lower_main mac {byte_list(core)} [ ([], {byte_list(source)}) ]) [
+  | accepted mir ↦ render_main mac mir
+  | refused _ ↦ none
+]
+''')
 
 
 def link_and_run(directory, assembly, expected):
@@ -303,6 +320,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--emit-stdout', action='store_true',
+                        help='only emit assembly for stdout.rt, without linking or running it')
     args = parser.parse_args()
     antt = str(args.antt.resolve(strict=True))
     output = args.output.resolve()
@@ -312,12 +331,13 @@ def main():
     for key in list(os.environ):
         if key.startswith('DYLD_'):
             del os.environ[key]
-    require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
+    if not args.emit_stdout:
+        require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
     arrays = []
     for case, (values, index) in ARRAYS.items():
         program = f'fn main() -> u8 {{ let a: [u8; {len(values)}] = {values}; a[{index}] }}'
         arrays.append((case, program, values[index] if index < len(values) else None))
-    for case, program, expected in (
+    cases = (
         *arrays,
         ('call', 'fn identity(x: u8) -> u8 { x }\nfn main() -> u8 { identity(37) }\n', 37),
         ('0', 'fn main() -> u8 { 0 }\n', 0),
@@ -325,7 +345,10 @@ def main():
         ('42', 'fn main() -> u8 { 42 }\n', 42),
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
-    ):
+    )
+    if args.emit_stdout:
+        cases = [('stdout', Path(__file__).with_name('stdout.rt').read_text(), 66)]
+    for case, program, expected in cases:
         directory = output / case
         directory.mkdir()
         source = directory / 'main.rt'
@@ -338,12 +361,17 @@ def main():
                        '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                        module, 'value'], cwd=root, timeout=180)
 
-        front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
-        entry, definitions = translate(front, nf, source.read_bytes(), case)
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
+                      *(['rattle/bootstrap/apple/core.rt'] if args.emit_stdout else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
+        if args.emit_stdout:
+            assembly = render_stdout(back / 'rattle/bootstrap/apple', nf, source.read_bytes())
+            (directory / 'generated.s').write_bytes(assembly.encode())
+            return
+        front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
+        entry, definitions = translate(front, nf, source.read_bytes(), case)
         run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
             str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
         assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, expected is None)

@@ -46,7 +46,35 @@ elapsed time) and `.exit` files. Keep this directory local: logs contain paths.
 AnTT runs one job at a time with 4 GiB limits and 180 seconds per evaluation.
 The driver stops if the lid state is closed or unknown.
 
-## What is checked
+## Fixed stdout example
+
+[`stdout.rt`](stdout.rt) calls `core::darwin::write` once on fd 1. A full write
+outputs `ABC` (three bytes, no newline) and returns 66. A short write returns 1
+and a `write` result of -1 returns 2. There is no retry loop.
+
+With the prerequisites above, emit just this example from the repository root:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --emit-stdout "$ANTT" "$work/results"
+```
+
+This mode uses the pinned PR #3 `bootstrap/apple/core.rt`, `lower_main mac` and
+`render_main mac` together. The regression's minimal core lacks `darwin`, and
+its eight-byte entry check only covers leaf returns. The example skips the
+storage patch and stops at `results/stdout/generated.s`. It does not run the
+regression, check a proof or execute the generated code.
+
+To link and run after reviewing the assembly:
+
+```sh
+example="$work/results/stdout"
+/usr/bin/clang -arch arm64 "$example/generated.s" -o "$example/main"
+/usr/bin/arch -arm64 "$example/main"
+printf '\nexit: %s\n' "$?"
+```
+
+## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
    `3237c1496bb7566637d2bacf51c67d8c984d4e56`: use `reference/stage0/src/Lib.antt`
