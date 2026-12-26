@@ -822,7 +822,45 @@ generation and object assembly, not the default regression or proof checks.
 The helper archives with lazy fetching disabled, and preserves the exported
 tree, generated probe, assembly, object and per-command evidence locally.
 
-### Observed object validation, 2026-12-26
+### iOS device arm64 object only (no SDK)
+
+At `66ef26f7685c8dabfc5aebd59e06b6a32a8a66e7`, use the simulator recipe above
+with a fresh `WORK` and these changes **before** running it:
+
+1. After the empty-directory assertion, add `(d / 'empty').mkdir()` and
+   `os.environ.pop('SDKROOT', None)` on separate lines.
+2. Inside `nf`, replace every `simulator` with `device`, including the import
+   and assertions. This selects `lower_exports device` and
+   `render_exports relocatable device` before evaluation.
+3. Replace the `assemble` call with the following, targeting iOS with an empty
+   SDK root:
+
+   ```python
+   p.run(d, 'assemble', ['/usr/bin/clang', '-target', 'arm64-apple-ios14.0',
+       '-v', '-isysroot', str(d / 'empty'), '-c', '-x', 'assembler', 'education.s', '-o', 'education.o'])
+   ```
+
+4. In the `LC_BUILD_VERSION` assertion change `platform 7` (simulator) to
+   `platform 2` (device). Replace the `_education` assertion with these two
+   checks, keeping the `nundefsym 0` and payload checks:
+
+   ```python
+   assert re.fullmatch(r'0+ T _education', symbols.strip())
+   assert not p.run(d, 'undef', ['/usr/bin/nm', '-u', 'education.o'])
+   ```
+
+Two device builds produced the same arm64 `MH_OBJECT` (platform **2**, minimum
+iOS 14.0, `sdk n/a`), with only `_education` exported and no undefined symbols.
+All 108 bytes of `__TEXT,__text` matched the renderer. Compared with the
+simulator object below, only the platform byte differed. Device object SHA-256:
+`7748f9c978f7a5739433e46be63e67b0dd3118f043949d4b2c44451ca9ff214a`.
+
+Linking a device app requires an iPhoneOS SDK and a host that calls `education`.
+Installing and running it on a compatible device also requires a signed,
+appropriately provisioned app. No linking, signing, device connection or
+execution was performed.
+
+### Observed simulator object validation, 2026-12-26
 
 Actual model `openai/gpt-6.1-sol`; initial and final lid checks reported
 `AppleClamshellState = No`. With native AnTT and Apple clang 21.0.0,
