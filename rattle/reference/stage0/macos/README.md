@@ -950,8 +950,13 @@ path accepts two live `u8` registers for `[x, y]` or one register and one
 literal in either order. The mixed cases `[37, x]` and `[x, 7]` run at both
 indices with `x` equal to 0 and 255. After checking the full index against 2
 (`x2` for two parameters, `x1` for one byte parameter), the export returns
-the selected register or immediate without materializing the array. Larger
-arrays containing registers remain unsupported.
+the selected register or immediate without materializing the array.
+
+`pick_triple(x: u8, y: u8, z: u8, i: usize)` selects from three distinct
+byte registers after checking `x3` against 3. The host checks all three
+indices for `(0, 128, 255)` and `(255, 7, 0)` in the same executable.
+Mixed register/literal triples and larger arrays containing registers
+remain unsupported.
 
 For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
 188 bytes of code respectively, with no separate read-only data. The two

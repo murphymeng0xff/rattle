@@ -333,6 +333,11 @@ pub extern "C" fn literal_last(x: u8, i: usize) -> u8 {
     let a: [u8; 2] = [x, 7];
     a[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn pick_triple(x: u8, y: u8, z: u8, i: usize) -> u8 {
+    let a: [u8; 3] = [x, y, z];
+    a[i]
+}
 '''
 
 
@@ -346,6 +351,7 @@ def check_pick(directory, assembly):
 {declarations}
 extern uint8_t fixed(size_t i);
 extern uint8_t pick_pair(uint8_t x, uint8_t y, size_t i);
+extern uint8_t pick_triple(uint8_t x, uint8_t y, uint8_t z, size_t i);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
@@ -359,6 +365,12 @@ static int decimal(const char *s) {{
     return value;
 }}
 int main(int argc, char **argv) {{
+    if (argc == 5) {{
+        int x = decimal(argv[1]), y = decimal(argv[2]), z = decimal(argv[3]), i = decimal(argv[4]);
+        if (x < 0 || y < 0 || z < 0 || i < 0 || i >= 3) return 2;
+        printf("%u\\n", (unsigned)pick_triple(x, y, z, i));
+        return 0;
+    }}
     if (argc == 4) {{
         int y = decimal(argv[2]), i = decimal(argv[3]);
         if (y < 0 || i < 0 || i >= 2) return 2;
@@ -399,6 +411,15 @@ int main(int argc, char **argv) {{
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    check_guard('pick_triple', 3, 3)
+    for x, y, z in ((0, 128, 255), (255, 7, 0)):
+        for i, expected in enumerate((x, y, z)):
+            actual = run(directory, f'triple-{x}-{y}-{z}-{i}', ['./pick', str(x), str(y), str(z), str(i)])
+            require(actual == str(expected), f'pick_triple({x}, {y}, {z}, {i}) returned {actual}')
+    run(directory, 'triple-host-reject', ['./pick', '0', '128', '255', '3'], expected=2)
+    run(directory, 'triple-wide-reject', ['./pick', '0', '128', '255', str(1 << 32)], expected=2)
+    run(directory, 'triple-byte-reject', ['./pick', '0', '128', '256', '0'], expected=2)
 
     check_guard('literal_first', 2, 1)
     check_guard('literal_last', 2, 1)
@@ -456,7 +477,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and a host byte pair')
+    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and host byte pairs and triples')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
