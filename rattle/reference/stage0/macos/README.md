@@ -387,6 +387,75 @@ does not implement another application's behavior. No real data, services,
 classification, OS enforcement, UI integration or iPadOS deployment was tested.
 The hashes are local repeatability observations, not cross-toolchain promises.
 
+## Synthetic playback event replay in Swift
+
+The targeted survey at baseline `46bcb31a0c39b6a754ac570251b26eec8c3f693b`
+found the six direct Swift calls above, but no playback-event correlation or
+replay under this Stage 0 macOS directory. [`education_replay.swift`](education_replay.swift)
+adds a serial synthetic event stream. Swift associates each request with a
+monotonically increasing playback session, request number and synthetic video
+ID. Every play starts a new session, including a return to the same video ID;
+a retry supersedes the request within its session. Classification events must
+echo the complete current token. Mismatched, superseded and completed tokens
+are rejected before calling the policy, including conflicting duplicate results.
+
+Swift owns **event correlation**; the unchanged linked Rattle `education`
+export owns **purpose policy**. Starting a play or retry calls `education(app, 0)`
+to retain its symbolic pending/preserve result. A purpose-0 notification does
+not complete a request. The first matching nonzero result calls Rattle and
+completes that request, including the existing unsupported-purpose outcome.
+The `decisions` counter counts accepted completed results, not device actions;
+none of these outcomes implements enforcement or chooses a product default.
+
+[`education_replay.py`](education_replay.py) reuses the existing Swift link and
+evidence driver with the replay host. Supply the unchanged previously validated
+assembly and a new output directory in authorized scratch storage:
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/education_replay.py" "$ASSEMBLY" "$SCRATCH/replay-run1"
+/usr/bin/python3 -I -B "$src/education_replay.py" "$ASSEMBLY" "$SCRATCH/replay-run2"
+```
+
+### Observed repetition, 2026-12-26
+
+Actual model `openai/gpt-6.1-sol`; initial `AppleClamshellState = No`.
+Two independent fresh-output runs passed all 18 replay checks, arm64 Mach-O
+object/host checks, the defined `_education` symbol check and direct
+`bl _education` check. Both ended with:
+
+```text
+accepted-result-and-call-count passed
+synthetic replay checks=18 passed
+```
+
+The assertions cover A's late result while B is pending and after B's decision,
+identical/conflicting duplicate B results, returning to A with a new session,
+an old A result with the same video ID, incorrect request/video tokens, a retry
+superseding an outstanding request, pending notifications and current matching
+allow/deny/unsupported/preserve results. Rejected events must leave the entire
+current playback, policy-call count and completed-result count unchanged.
+There are four accepted completed results and ten actual Rattle calls, including
+the six play/retry pending-state calls. Both runs produced identical output and
+these SHA-256 values:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Existing export assembly | `6e38420d8ea2c7687d637ed7a4fbfa9bd103567e4e8477d37d91a81362a6598b` |
+| Assembled export object | `8b28b8746b4eb81c1b55b2e2a09292f203b85109aa53c401f9bbd793a0a4cc5d` |
+| Linked replay host | `92b1dce78db8c3bfec0f533ede4630289d2b0a03d0a80fb25e9ba6b398bdd9f6` |
+
+Boundaries: this is a deterministic serial replay, not a concurrent callback
+adapter or exhaustive event-order proof. Tokens are process-local, checked
+integer increments trap rather than wrap, and no persistence/restart identity
+scheme is implemented. A completed request is first-result-wins; revising it
+requires a new request. These are synthetic adapter semantics, not a decision
+about real classification retries or product defaults. All purpose values are
+synthetic caller inputs. No real devices, business data, APIs or models were
+used; no old acceptance tests, regeneration or proof checks were run. Local
+logs, disassembly, binaries and per-run summaries remain in scratch storage;
+the hashes describe local repeatability, not a cross-toolchain guarantee.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

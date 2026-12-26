@@ -15,11 +15,10 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main():
-    if len(sys.argv) != 3:
-        raise SystemExit('usage: education_swift.py VALIDATED_GENERATED_ASSEMBLY NEW_OUTPUT_DIRECTORY')
-    assembly = Path(sys.argv[1]).resolve()
-    output = Path(sys.argv[2]).resolve()
+def run_host(assembly, output, host='education_swift.swift',
+             expected='same-process cases=6 passed'):
+    assembly = Path(assembly).resolve()
+    output = Path(output).resolve()
     source = Path(__file__).resolve().parent
     pipeline.check_lid()
     assembly_hash = sha256(assembly)
@@ -34,7 +33,7 @@ def main():
     pipeline.run(output, 'swift-link', ['/usr/bin/xcrun', 'swiftc',
                  '-module-cache-path', str(output / 'module-cache'),
                  '-import-objc-header', str(source / 'education.h'),
-                 str(source / 'education_swift.swift'), 'education.o',
+                 str(source / host), 'education.o',
                  '-o', 'education-swift'], timeout=90)
     fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', 'education-swift'])
     pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
@@ -45,7 +44,7 @@ def main():
     before = sha256(output / 'education-swift')
     text = pipeline.run(output, 'host-results',
                         ['/usr/bin/arch', '-arm64', './education-swift'])
-    pipeline.require(text.endswith('same-process cases=6 passed'), 'incomplete results')
+    pipeline.require(text.endswith(expected), 'incomplete results')
     pipeline.require(before == sha256(output / 'education-swift'), 'host changed')
     pipeline.require(assembly_hash == sha256(assembly), 'input assembly changed')
     evidence = {'assembly_sha256': assembly_hash,
@@ -53,6 +52,12 @@ def main():
                 'host_sha256': before, 'results': text.splitlines()}
     (output / 'summary.json').write_text(json.dumps(evidence, indent=2) + '\n')
     print(json.dumps(evidence, indent=2))
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit('usage: education_swift.py VALIDATED_GENERATED_ASSEMBLY NEW_OUTPUT_DIRECTORY')
+    run_host(sys.argv[1], sys.argv[2])
 
 
 if __name__ == '__main__':
