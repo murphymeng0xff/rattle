@@ -961,11 +961,15 @@ The repeated sources in `[x, y, x]` and `[x, 128, x]` check that both outer
 indices return the original `x` even though `w0` also holds the result.
 The guard uses `x2` for two byte parameters and `x1` for one.
 
-Arrays containing registers share one selection path for lengths 2 through 4.
+Arrays containing registers share one selection path for lengths 2 through 5 and 7.
 The same executable checks every index of `[a, b, c, d]`, `[37, a, 128, b]`
 and `[a, b, a, b]` with `(0, 255, 7, 128)` and `(201, 53, 255, 0)`. The
 four-parameter case checks `x4` against 4; the other two check `x2`.
-Larger arrays containing registers remain unsupported.
+
+`host5` and `host7` take five or seven byte arguments followed by a `usize`
+in `x5` or `x7`. The host checks every index with two sets of distinct bytes.
+With seven bytes, all eight argument registers are live through the guard.
+Lengths 6 and 8 or greater remain unsupported for arrays containing registers.
 
 For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
 188 bytes of code respectively, with no separate read-only data. The two

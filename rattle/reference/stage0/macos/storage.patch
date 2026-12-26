@@ -47,7 +47,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      eqb loaded arg && byte_local dest
 +  private_tail _ _ = false
 +
-+  -- Track known bytes or 2-4 sources with live byte registers. A slot goes
++  -- Track known bytes or bounded sources with live byte registers. A slot goes
 +  -- from vacant to filled to expired; a projection retains its base local.
 +  abbrev private_length : Context → Ty → Option ℕ
 +  private_length ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
@@ -117,7 +117,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    elim (traverse (λ op. elim op [ copy id ↦ read_byte env id | _ ↦ none ]) args) [
 +        some xs ↦ some (array_value i xs)
 +      | none ↦ do
-+          _ ← only_if (leb 2 n && leb n 4) tt
++          _ ← only_if ((leb 2 n && leb n 5) || eqb n 7) tt
 +          -- Sources are read-only until a branch selects one, so they may alias.
 +          sources ← traverse (λ op. elim op [ copy id ↦ byte_source env id | _ ↦ none ]) args
 +          some (byte_sources i sources) ]

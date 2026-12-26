@@ -383,6 +383,16 @@ pub extern "C" fn quad_repeat(a: u8, b: u8, i: usize) -> u8 {
     let bytes: [u8; 4] = [a, b, a, b];
     bytes[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn host5(a: u8, b: u8, c: u8, d: u8, e: u8, i: usize) -> u8 {
+    let bytes: [u8; 5] = [a, b, c, d, e];
+    bytes[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn host7(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, i: usize) -> u8 {
+    let bytes: [u8; 7] = [a, b, c, d, e, f, g];
+    bytes[i]
+}
 '''
 
 
@@ -406,6 +416,8 @@ extern uint8_t triple_repeat_literal(uint8_t x, size_t i);
 extern uint8_t pick_quad(uint8_t a, uint8_t b, uint8_t c, uint8_t d, size_t i);
 extern uint8_t quad_mixed(uint8_t a, uint8_t b, size_t i);
 extern uint8_t quad_repeat(uint8_t a, uint8_t b, size_t i);
+extern uint8_t host5(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, size_t);
+extern uint8_t host7(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, size_t);
 extern uint8_t literal_first(uint8_t x, size_t i);
 extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
@@ -419,6 +431,20 @@ static int decimal(const char *s) {{
     return value;
 }}
 int main(int argc, char **argv) {{
+    if (argc == 7 || argc == 9) {{
+        int n = argc - 2, i = decimal(argv[argc - 1]);
+        if (i < 0 || i >= n) return 2;
+        uint8_t v[7];
+        for (int j = 0; j < n; ++j) {{
+            int byte = decimal(argv[j + 1]);
+            if (byte < 0) return 2;
+            v[j] = byte;
+        }}
+        unsigned value = n == 5 ? host5(v[0], v[1], v[2], v[3], v[4], i)
+                                : host7(v[0], v[1], v[2], v[3], v[4], v[5], v[6], i);
+        printf("%u\\n", value);
+        return 0;
+    }}
     if (argc == 6) {{
         int a = decimal(argv[1]), b = decimal(argv[2]), c = decimal(argv[3]), d = decimal(argv[4]);
         int i = decimal(argv[5]);
@@ -481,6 +507,18 @@ int main(int argc, char **argv) {{
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    for n in (5, 7):
+        name = f'host{n}'
+        check_guard(name, n, n)
+        for case, values in enumerate(((0, 255, 7, 128, 61, 93, 201), (254, 53, 127, 0, 255, 8, 19))):
+            args = ['./pick', *map(str, values[:n])]
+            for i, expected in enumerate(values[:n]):
+                actual = run(directory, f'{name}-{case}-{i}', [*args, str(i)])
+                require(actual == str(expected), f'{name} case {case} index {i} returned {actual}')
+        run(directory, f'{name}-host-reject', [*args, str(n)], expected=2)
+        run(directory, f'{name}-wide-reject', [*args, str(1 << 32)], expected=2)
+        run(directory, f'{name}-byte-reject', [*args[:-1], '256', '0'], expected=2)
 
     check_guard('pick_quad', 4, 4)
     check_guard('quad_mixed', 4, 2)
@@ -571,7 +609,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literals and 2-4 host bytes')
+    examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
