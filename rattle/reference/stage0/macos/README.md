@@ -1507,6 +1507,84 @@ real-device behavior. Polling is cooperative, not an atomic media revocation
 protocol, and cannot recall bytes already delivered. No installation, new
 media, account, external API, device, proof or cryptanalysis was used.
 
+### Independent local approval queue
+
+Baseline: `cf19b15610652f5695516c00866a6d58f6c6786b`.
+The web host now retains a bounded in-memory queue (128 synthetic entries).
+Each entry owns a value copy of the existing `ApprovalDemo`/`Replay` state,
+its fixed sample, suggestion evidence and teacher decision. One allocator
+issues distinct process-local session/request tokens before each copy is
+created. Suggesting, approving, rejecting or revoking one entry does not mutate
+another entry. Existing first-decision, native policy and final-revocation rules
+apply independently to every entry.
+
+**Selection and approval are separate.** The queue has one shared selected
+entry; only that entry can obtain a permit. Selection is an additional trusted
+host condition, followed by the original `simulatedPermit` path through native
+Rattle matching and `approval_permit`. The HTTP media route already rechecks
+that result on each GET. An approved unselected entry has no permit and its
+media URL returns 403. Selecting it again can recover a permit from its retained
+approval; a rejected entry remains rejected. These queue semantics supersede
+the historical single-request web behavior where switching discarded the
+previous request's approval. The underlying `ApprovalDemo` and Rattle sources
+are unchanged.
+
+The existing dropdown now selects an entry through an explicit host event.
+A small text list and dropdown labels show all entries' pending/classified and
+approval states; the existing detail section shows the selected entry. Selection
+clears the old player before awaiting the host result. The list is rebuilt only
+when queue state changes, preserving dropdown options during ordinary playback
+polls. Existing offline cleanup/reconnection behavior is retained. The queue is
+serial, local and shared across tabs, not a multi-user authentication system;
+it is lost on service restart and has no persistent storage or delete workflow.
+
+Validation used an independent authorized scratch checkout and an Orca-managed
+keep-open terminal on `127.0.0.1:8768`, preserving the existing `8765`, `8766`
+and `8767` files, processes and page states. Configured model:
+`openai/gpt-6.1-sol`; initial and pre-commit AppleClamshellState: `No`. Existing
+Apple/Python tools, validated native assembly and the existing original silent
+test-pattern MP4 were reused, without installation, proof commands, real data,
+accounts, external APIs, devices or cryptanalysis.
+
+Actual normal clicks in a new isolated Orca browser profile confirmed:
+
+* Two pending entries were visible simultaneously; approving selected A left
+  B pending. A played (`0.2002` → `0.9017` seconds, 21 decoded frames), and the
+  dropdown option node remained stable across the playback poll.
+* Selecting B paused the old A player and cleared source, time, ready state and
+  buffered ranges. A retained `approved` but had no permit while unselected.
+* Suggesting and explicitly rejecting B left A approved; both were educational
+  policy allows, so the different result came from independent teacher events.
+* Selecting A again played (`0.2153` → `0.5165`, 15 frames) while B remained
+  rejected and unpermitted. Both states were visible in the queue list.
+
+The real HTTP → Swift → native Rattle test passed 67 checks with media (65
+without media), including four distinct tokens, retained independent decisions,
+selection-bound permits/media, policy deny, first decision, revocation of an
+unselected entry without affecting the selected one, and released ephemeral
+test listener. Build validation checked arm64 definitions and direct calls to
+`education`, `replay_matches` and `approval_permit`. This is local Chromium and
+synthetic media acceptance only, with the same cooperative-polling and
+already-delivered-byte limitations described above.
+
+From the independent checkout, use a fresh output directory to build and run:
+
+```sh
+src=rattle/reference/stage0/macos
+QUEUE_OUT="$SCRATCH/education-queue-50cbc4-build"
+/usr/bin/python3 -I -B "$src/education_web.py" build \
+  "$SCRATCH/approval-native-4dfb-emit/approval/generated.s" "$QUEUE_OUT"
+/usr/bin/python3 -I -B "$src/education_web_test.py" "$QUEUE_OUT/education-swift" \
+  "$SCRATCH/education-media-dfb29-silent.mp4"
+/usr/bin/python3 -I -B "$src/education_web.py" serve "$QUEUE_OUT/education-swift" \
+  --port 8768 --synthetic-media "$SCRATCH/education-media-dfb29-silent.mp4"
+```
+
+Open `http://127.0.0.1:8768/`, submit twice, and use the selection dropdown to
+suggest and approve/reject each item. Ctrl-C in the independent Orca terminal
+stops only that preview and its native child. Build evidence stays in authorized
+scratch; no generated video, executable, object file or path log is committed.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

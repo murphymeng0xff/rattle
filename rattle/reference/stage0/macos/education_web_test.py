@@ -41,7 +41,9 @@ def main():
             check(response.status == 200 and '当前请求状态' in page and '合成教师拒绝' in page)
             check("connect-src 'self'" in response.headers['Content-Security-Policy'])
         initial = event('state')
-        check(initial['status'] == 'idle' and not initial['simulated_permit'])
+        check(initial['status'] == 'idle' and not initial['simulated_permit'] and initial['queue'] == [])
+        def row(state, request):
+            return next(item for item in state['queue'] if item['request'] == request)
         def denied_media(request):
             try:
                 urlopen(url + '/media/' + request, timeout=5)
@@ -63,14 +65,25 @@ def main():
         check(not event('reject', a)['accepted'])  # First decision wins.
         b = event('submit')['request']
         check(a != b and not event('permit', a)['accepted'])
-        check(not event('approve', a)['accepted'])
-        check(not event('suggest', a)['accepted'])
-        check(event('state')['approval'] == 'none')
+        state = event('state')
+        check(len(state['queue']) == 2 and state['approval'] == 'none')
+        check(row(state, a)['approval'] == 'approved' and not row(state, a)['simulated_permit'])
+        denied_media(a)  # An approved but unselected item is not a permit.
         check(event('suggest', b)['accepted'])
         rejected = event('reject', b)
         check(rejected['approval'] == 'rejected' and not rejected['simulated_permit'])
+        check(row(rejected, a)['approval'] == 'approved' and row(rejected, a)['policy_result'] == 0)
         check(not event('approve', b)['accepted'])
         check(not event('permit', b)['accepted'])
+        selected_a = event('select', a)
+        check(selected_a['accepted'] and selected_a['request'] == a and selected_a['simulated_permit'])
+        check(row(selected_a, b)['approval'] == 'rejected' and not row(selected_a, b)['simulated_permit'])
+        check(event('permit', a)['accepted'] and not event('permit', b)['accepted'])
+        denied_media(b)
+        selected_b = event('select', b)
+        check(selected_b['approval'] == 'rejected' and not selected_b['simulated_permit'])
+        denied_media(a)
+        check(event('select', a)['simulated_permit'])
         c = event('submit', sample='dance')['request']
         early = event('approve', c)
         check(early['accepted'] and not early['simulated_permit'])
@@ -82,6 +95,10 @@ def main():
         check(event('suggest', d)['simulated_permit'])
         check(not event('permit', a)['accepted'])  # Old target fails even while current is permitted.
         check(event('state')['simulated_permit'])
+        state = event('state')
+        check(len(state['queue']) == 4 and len({item['request'] for item in state['queue']}) == 4)
+        check(len({item['session'] for item in state['queue']}) == 4)
+        check(row(state, a)['approval'] == 'approved' and row(state, b)['approval'] == 'rejected')
         if media_flags:
             with urlopen(url + '/media/' + d, timeout=5) as response:
                 body = response.read()
@@ -91,12 +108,24 @@ def main():
         check(not event('suggest', d)['accepted'])
         check('error' in event('submit', sample='arbitrary'))
         check(event('state')['request'] == d)
-        check(not event('revoke', a)['accepted'])
-        revoked = event('revoke', d)
-        check(revoked['accepted'] and revoked['approval'] == 'revoked' and not revoked['simulated_permit'])
+        selected_a = event('select', a)
+        check(selected_a['simulated_permit'] and not row(selected_a, d)['simulated_permit'])
+        denied_media(d)
+        revoked_unselected = event('revoke', d)
+        check(revoked_unselected['simulated_permit'] and row(revoked_unselected, d)['approval'] == 'revoked')
+        check(event('select', d)['approval'] == 'revoked')
         check(not event('approve', d)['accepted'])
         check(not event('permit', d)['accepted'])
         denied_media(d)
+        check(event('select', a)['simulated_permit'])
+        check(row(event('state'), b)['approval'] == 'rejected')
+        check(not event('select', '999')['accepted'])
+        check(event('state')['request'] == a)
+        revoked = event('revoke', a)
+        check(revoked['accepted'] and revoked['approval'] == 'revoked' and not revoked['simulated_permit'])
+        check(not event('approve', a)['accepted'])
+        check(not event('permit', a)['accepted'])
+        denied_media(a)
         for headers, data, expected in [
             ({'Content-Type': 'application/json', 'Origin': 'https://example.invalid'}, b'{"action":"state"}', 403),
             ({'Content-Type': 'application/json', 'Host': 'example.invalid'}, b'{"action":"state"}', 403),
@@ -109,7 +138,7 @@ def main():
                 raise AssertionError('bad request accepted')
             except HTTPError as error:
                 check(error.code == expected)
-        check(event('state')['request'] == d)
+        check(event('state')['request'] == a)
     finally:
         process.send_signal(signal.SIGINT)
         try:
