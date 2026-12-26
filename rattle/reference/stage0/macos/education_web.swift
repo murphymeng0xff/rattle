@@ -16,6 +16,7 @@ struct ApprovalQueueEntry {
 // issues distinct process-local tokens; value copies cannot share mutations.
 struct ApprovalQueue {
     private var allocator = ApprovalDemo()
+    private let runID = UUID().uuidString
     private(set) var entries: [String: ApprovalQueueEntry] = [:]
     private(set) var order: [String] = []
     private(set) var selected: String?
@@ -23,10 +24,22 @@ struct ApprovalQueue {
     mutating func submit(_ video: Video) throws {
         guard order.count < 128 else { throw CLIError.invalid("fixture limit reached; restart demo") }
         let request = allocator.play(video.title)
-        let key = String(request.number)
+        let key = "\(runID)-\(request.number)"
         entries[key] = ApprovalQueueEntry(demo: allocator, video: video)
         order.append(key)
         selected = key
+    }
+
+    var contents: [Video] { order.map { entries[$0]!.video } }
+
+    mutating func restore(_ videos: [Video]) throws {
+        for video in videos {
+            guard try OfflineSyntheticRules().classify(video).purpose != 0 else {
+                throw CLIError.invalid("store accepts only fixed synthetic samples")
+            }
+            try submit(video) // Fresh approval/replay state and this run's IDs.
+        }
+        selected = nil // Never restore an active selection or a permit.
     }
 
     mutating func select(_ key: String) -> Bool {
@@ -65,7 +78,7 @@ struct ApprovalQueue {
 
     func snapshot(_ key: String) -> [String: Any] {
         let entry = entries[key]!, current = entry.demo.replay.current!
-        return ["request": key, "session": String(entry.request.session),
+        return ["request": key, "number": String(entry.request.number), "session": String(entry.request.session),
                 "sample": entry.video.title, "status": current.completed ? "classified" : "pending",
                 "policy_result": Int(current.result), "approval": entry.decision,
                 "evidence": entry.evidence, "simulated_permit": permit(key), "selected": selected == key]
@@ -76,11 +89,21 @@ struct ApprovalQueue {
 // never caller-asserted approval or classification flags.
 @main struct EducationWebHost {
     static func main() throws {
-        if CommandLine.arguments.dropFirst() == ["--self-test"] {
+        let args = Array(CommandLine.arguments.dropFirst())
+        if args == ["--self-test"] {
             print("native web host ready")
             return
         }
+        let store: URL?
+        if args.isEmpty { store = nil }
+        else if args.count == 2 && args[0] == "--queue-store" {
+            store = URL(fileURLWithPath: args[1])
+        } else { throw CLIError.invalid("usage: education-swift [--queue-store SYNTHETIC_CONTENTS.json]") }
         var queue = ApprovalQueue()
+        if let store, FileManager.default.fileExists(atPath: store.path) {
+            let videos = try JSONDecoder().decode([Video].self, from: Data(contentsOf: store))
+            try queue.restore(videos)
+        }
         while let line = readLine() {
             do {
                 guard let data = line.data(using: .utf8),
@@ -97,7 +120,16 @@ struct ApprovalQueue {
                     case "dance": video = Video(title: "Synthetic dance clip", description: "Entertainment-only dance montage.")
                     default: throw CLIError.invalid("select a synthetic sample")
                     }
-                    try queue.submit(video)
+                    var updated = queue
+                    try updated.submit(video)
+                    if let store {
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+                        // Only title/description in array order. No IDs, decision,
+                        // selection, classification result or permit is encoded.
+                        try encoder.encode(updated.contents).write(to: store, options: .atomic)
+                    }
+                    queue = updated
                     accepted = true
                 case "select": accepted = queue.select(target)
                 case "suggest", "approve", "reject", "revoke": accepted = try queue.apply(action, to: target)

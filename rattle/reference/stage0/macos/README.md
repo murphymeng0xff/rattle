@@ -1585,6 +1585,90 @@ suggest and approve/reject each item. Ctrl-C in the independent Orca terminal
 stops only that preview and its native child. Build evidence stays in authorized
 scratch; no generated video, executable, object file or path log is committed.
 
+### Explicit content-only local persistence
+
+Baseline: `7f62618c7f425de766db5b1456b03724010702de`.
+`education_web.py serve --queue-store FILE.json` explicitly opts the native
+host into local persistence. Without this flag, the queue remains memory-only.
+The store is a JSON array of the existing `Video` type, in submission order:
+**only `title` and `description` are written**. It contains no request identity,
+approval/rejection/revocation, suggestion, policy result, active selection,
+playback state or permit. Only new submissions write the file; approval and
+selection do not touch it. Foundation's atomic file replacement is used, and a
+failed write leaves the in-memory queue unchanged.
+
+On startup the host accepts only the two exact synthetic fixtures, restores
+them through normal queue submission (including native pending policy calls),
+then clears selection. All entries start pending with no teacher decision,
+evidence or permit. Request keys and media URLs now include a newly generated
+per-process UUID namespace plus the existing request number, so prior-run keys
+do not address restored entries. The native session/request counters retain
+their existing process-local semantics; the trusted host maps the new key to
+the entry before applying selection and the existing Rattle permit path. No
+Rattle, `Replay` or `ApprovalDemo` source changed. The server checks native
+startup before binding its loopback listener, so a restore failure does not
+advertise a working preview.
+
+The page shows restored entries with no selected dropdown item. Its existing
+offline cleanup and retry polling recover the new queue in the same open tab;
+neither a saved approval nor a cached player can start playback after restore.
+The user must explicitly select an item, regenerate its suggestion and supply
+a new synthetic teacher approval before the native gate permits its media.
+
+From an independent authorized scratch checkout, using a fresh build output:
+
+```sh
+src=rattle/reference/stage0/macos
+PERSIST_OUT="$SCRATCH/education-persist-7585e5-build"
+QUEUE_STORE="$SCRATCH/education-persist-7585e5-queue.json"
+/usr/bin/python3 -I -B "$src/education_web.py" build \
+  "$SCRATCH/approval-native-4dfb-emit/approval/generated.s" "$PERSIST_OUT"
+/usr/bin/python3 -I -B "$src/education_persistence_test.py" \
+  "$PERSIST_OUT/education-swift" "$SCRATCH/education-persist-7585e5-tests"
+/usr/bin/python3 -I -B "$src/education_web.py" serve "$PERSIST_OUT/education-swift" \
+  --port 8769 --synthetic-media "$SCRATCH/education-media-dfb29-silent.mp4" \
+  --queue-store "$QUEUE_STORE"
+```
+
+Keep this synthetic store in authorized scratch, with one service process
+using it. The minimal store does not implement concurrent-writer coordination,
+schema migration, deletion or power-loss durability guarantees. It is not an
+account database or a persistence mechanism for authorization. Existing
+memory-only operation remains available by omitting `--queue-store`.
+
+Actual acceptance used another independent checkout, existing Apple/Python
+tools, existing validated native assembly and the same original silent MP4.
+Configured model: `openai/gpt-6.1-sol`; initial AppleClamshellState: `No`.
+An Orca-managed keep-open terminal served only `127.0.0.1:8769`; the original
+`8765`–`8768` previews and their states were preserved. Normal clicks in a new
+isolated Orca browser profile submitted algebra then dance, approved algebra
+and played it (`0.1675` → `0.4685` seconds, 10 decoded frames). The actual store
+was inspected after approval and contained just those two title/description
+objects in that order.
+
+Ctrl-C stopped Python PID 69387 and native child PID 69402; process inspection
+confirmed their exit. Restarting the same command created Python PID 69817 and
+native child PID 69832. Without reloading the page, both entries returned in
+order with new request keys, `pending`, `approval=none`, policy result 3, no
+selected item and zero media reads. The old player stayed paused; its source,
+time and ready state were cleared. A fresh educational suggestion still did not
+load media. Only a fresh approve click played (`0.1842` → `0.4859`, 10 frames,
+`paused=false`, `readyState=4`), leaving the other restored item pending.
+
+The real native-host persistence test passed 25 checks across four processes:
+content-only ordered bytes, unchanged file after approval, clean restore,
+fresh keys, old-key rejection, reapproval, opt-in behavior and failed-write
+rollback. All test hosts exited. The existing real HTTP/Swift/native media
+regression also passed 67 checks and released its ephemeral listener. Build
+validation checked all three native definitions and direct calls. No store,
+media, executable, object, log or other test artifact is committed.
+
+Open `http://127.0.0.1:8769/`; Ctrl-C in its independent Orca terminal stops
+only that service and native child. The JSON content file remains for the next
+explicit launch. This is a local service-process restore test in Orca Chromium,
+not an iPad, OS or browser reboot test. No installation, real data/media,
+account, external API, device, proof or cryptanalysis was involved.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

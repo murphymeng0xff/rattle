@@ -21,10 +21,11 @@ def build(assembly, output):
              host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit'))
 
 
-def serve(host, port, synthetic_media=None):
+def serve(host, port, synthetic_media=None, queue_store=None):
     pipeline.check_lid()
     media = synthetic_media.read_bytes() if synthetic_media else None
-    child = subprocess.Popen([str(host.resolve())], stdin=subprocess.PIPE,
+    store_flags = ['--queue-store', str(queue_store.resolve())] if queue_store else []
+    child = subprocess.Popen([str(host.resolve()), *store_flags], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, text=True, bufsize=1)
     page = Path(__file__).with_suffix('.html').read_bytes()
     authority = None
@@ -63,7 +64,7 @@ def serve(host, port, synthetic_media=None):
                 return self.reply(403, b'{"error":"invalid host"}')
             if self.path == '/':
                 return self.reply(200, page, 'text/html; charset=utf-8')
-            if self.path.startswith('/media/') and self.path[7:].isascii() and self.path[7:].isdigit():
+            if self.path.startswith('/media/') and self.path[7:].isascii() and self.path[7:].replace('-', '').isalnum():
                 request = self.path[7:]
                 # Recheck the existing native permit for every media GET. Never
                 # accept approval/policy flags from HTTP or a stale URL.
@@ -94,6 +95,7 @@ def serve(host, port, synthetic_media=None):
 
     server = None
     try:
+        native({'action': 'state'})  # Fail before listening if content restore fails.
         server = HTTPServer(('127.0.0.1', port), Handler)
         server.timeout = 1
         authority = '127.0.0.1:' + str(server.server_port)
@@ -124,8 +126,10 @@ if __name__ == '__main__':
     runner.add_argument('--port', type=int, default=8765)
     runner.add_argument('--synthetic-media', type=Path,
                         help='opt in to a silent original MP4 made by education_synthetic_video.swift')
+    runner.add_argument('--queue-store', type=Path,
+                        help='explicit local opt-in: store only ordered synthetic titles/descriptions')
     args = parser.parse_args()
     if args.command == 'build':
         build(args.assembly, args.output)
     else:
-        serve(args.host, args.port, args.synthetic_media)
+        serve(args.host, args.port, args.synthetic_media, args.queue_store)
