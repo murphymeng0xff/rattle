@@ -946,10 +946,12 @@ the byte. The full index is checked before either shift.
 
 The same executable calls `pick_pair(x: u8, y: u8, i: usize)` with four host
 byte pairs, including `(0, 255)` and `(255, 0)`, at both valid indices. This
-path accepts exactly two live `u8` registers for `[x, y]`. After checking the
-full index in `x2` against 2, it returns the first or second register without
-materializing the array. Mixed register/literal pairs and larger arrays of
-registers remain unsupported.
+path accepts two live `u8` registers for `[x, y]` or one register and one
+literal in either order. The mixed cases `[37, x]` and `[x, 7]` run at both
+indices with `x` equal to 0 and 255. After checking the full index against 2
+(`x2` for two parameters, `x1` for one byte parameter), the export returns
+the selected register or immediate without materializing the array. Larger
+arrays containing registers remain unsupported.
 
 For the `PICKS` fixtures, the 8-, 16- and 32-byte functions use 192, 100 and
 188 bytes of code respectively, with no separate read-only data. The two

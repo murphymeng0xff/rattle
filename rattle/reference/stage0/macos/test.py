@@ -323,6 +323,16 @@ pub extern "C" fn pick_pair(x: u8, y: u8, i: usize) -> u8 {
     let a: [u8; 2] = [x, y];
     a[i]
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_first(x: u8, i: usize) -> u8 {
+    let a: [u8; 2] = [37, x];
+    a[i]
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_last(x: u8, i: usize) -> u8 {
+    let a: [u8; 2] = [x, 7];
+    a[i]
+}
 '''
 
 
@@ -332,9 +342,12 @@ def check_pick(directory, assembly):
     dispatch = '\n'.join(f'    case {len(values)}: value = {name}(i); break;' for name, values in PICKS.items())
     (directory / 'host.c').write_text(f'''#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 {declarations}
 extern uint8_t fixed(size_t i);
 extern uint8_t pick_pair(uint8_t x, uint8_t y, size_t i);
+extern uint8_t literal_first(uint8_t x, size_t i);
+extern uint8_t literal_last(uint8_t x, size_t i);
 static int decimal(const char *s) {{
     if (!*s || (*s == '0' && s[1])) return -1;
     int value = 0;
@@ -347,8 +360,14 @@ static int decimal(const char *s) {{
 }}
 int main(int argc, char **argv) {{
     if (argc == 4) {{
-        int x = decimal(argv[1]), y = decimal(argv[2]), i = decimal(argv[3]);
-        if (x < 0 || y < 0 || i < 0 || i >= 2) return 2;
+        int y = decimal(argv[2]), i = decimal(argv[3]);
+        if (y < 0 || i < 0 || i >= 2) return 2;
+        if (strcmp(argv[1], "mixed") == 0) {{
+            printf("%u %u\\n", (unsigned)literal_first(y, i), (unsigned)literal_last(y, i));
+            return 0;
+        }}
+        int x = decimal(argv[1]);
+        if (x < 0) return 2;
         printf("%u\\n", (unsigned)pick_pair(x, y, i));
         return 0;
     }}
@@ -380,6 +399,15 @@ int main(int argc, char **argv) {{
                           r'\w+\s+b\.lo\s+(0x\w+)\s+(\w+)\s+udf\b', body)
         require(guard and int(guard[2], 16) == int(guard[3], 16) + 4, f'{name}: missing unsigned guard')
         require(not re.search(r'\sld\w+\s', body), f'{name}: unexpected memory load')
+
+    check_guard('literal_first', 2, 1)
+    check_guard('literal_last', 2, 1)
+    for x in (0, 255):
+        for i, expected in enumerate((f'37 {x}', f'{x} 7')):
+            actual = run(directory, f'mixed-{x}-{i}', ['./pick', 'mixed', str(x), str(i)])
+            require(actual == expected, f'mixed({x}, {i}) returned {actual}')
+    run(directory, 'mixed-host-reject', ['./pick', 'mixed', '255', '2'], expected=2)
+    run(directory, 'mixed-wide-reject', ['./pick', 'mixed', '255', str(1 << 32)], expected=2)
 
     check_guard('pick_pair', 2, 2)
     for x, y in ((10, 20), (255, 0), (0, 255), (128, 1)):
