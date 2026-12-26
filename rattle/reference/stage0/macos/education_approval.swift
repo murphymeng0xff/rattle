@@ -55,6 +55,7 @@ struct ApprovalDemo {
     }
 }
 
+#if !APPROVAL_WEB
 @main struct EducationApprovalCLI {
     static func main() throws {
         let args = Array(CommandLine.arguments.dropFirst())
@@ -165,3 +166,4 @@ struct ApprovalDemo {
         print("synthetic approval checks=\(checks) passed")
     }
 }
+#endif

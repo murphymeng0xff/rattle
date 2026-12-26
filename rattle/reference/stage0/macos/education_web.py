@@ -1,0 +1,112 @@
+"""Build or serve the loopback-only synthetic native approval page (stdlib only)."""
+import argparse
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from education_swift import run_host
+import test as pipeline
+
+
+def build(assembly, output):
+    run_host(assembly, output, 'education_web.swift', 'native web host ready',
+             extra_sources=('education_cli.swift', 'education_replay.swift', 'education_approval.swift'),
+             swift_flags=('-parse-as-library', '-DAPPROVAL_DEMO', '-DCONCURRENT_REPLAY',
+                          '-DAPPROVAL_WEB', '-DNATIVE_REPLAY', '-Xcc', '-DNATIVE_REPLAY',
+                          '-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL'),
+             host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit'))
+
+
+def serve(host, port):
+    pipeline.check_lid()
+    child = subprocess.Popen([str(host.resolve())], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True, bufsize=1)
+    page = Path(__file__).with_suffix('.html').read_bytes()
+    authority = None
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass  # Do not retain request/path logs.
+
+        def reply(self, status, data, content_type='application/json'):
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def local(self):
+            return self.headers.get('Host') == authority
+
+        def do_GET(self):
+            if not self.local():
+                return self.reply(403, b'{"error":"invalid host"}')
+            if self.path == '/':
+                return self.reply(200, page, 'text/html; charset=utf-8')
+            self.reply(404, b'{"error":"not found"}')
+
+        def do_POST(self):
+            if not self.local() or self.headers.get('Origin') not in (None, 'http://' + authority):
+                return self.reply(403, b'{"error":"nonlocal origin"}')
+            if self.path != '/event':
+                return self.reply(404, b'{"error":"not found"}')
+            try:
+                if self.headers.get('Content-Type') != 'application/json':
+                    raise ValueError('JSON required')
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 1024:
+                    raise ValueError('invalid event size')
+                event = json.loads(self.rfile.read(size))
+                if not isinstance(event, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in event.items()):
+                    raise ValueError('string event fields required')
+                child.stdin.write(json.dumps(event) + '\n')
+                child.stdin.flush()
+                result = child.stdout.readline()
+                if not result:
+                    raise ValueError('native host stopped')
+                self.reply(200, result.encode())
+            except (ValueError, BrokenPipeError):
+                self.reply(400, b'{"error":"invalid event or unavailable native host"}')
+
+    server = None
+    try:
+        server = HTTPServer(('127.0.0.1', port), Handler)
+        server.timeout = 1
+        authority = '127.0.0.1:' + str(server.server_port)
+        print('http://' + authority + ' (synthetic only; Ctrl-C releases port)', flush=True)
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if server:
+            server.server_close()
+        child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.terminate()
+            child.wait(timeout=3)
+        child.stdout.close()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    builder = commands.add_parser('build')
+    builder.add_argument('assembly', type=Path)
+    builder.add_argument('output', type=Path)
+    runner = commands.add_parser('serve')
+    runner.add_argument('host', type=Path)
+    runner.add_argument('--port', type=int, default=8765)
+    args = parser.parse_args()
+    if args.command == 'build':
+        build(args.assembly, args.output)
+    else:
+        serve(args.host, args.port)

@@ -1,0 +1,110 @@
+"""Exercise the real HTTP → serial Swift → native Rattle path; leave no listener."""
+import json
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+sys.dont_write_bytecode = True
+
+
+def main():
+    host = Path(sys.argv[1]).resolve()
+    runner = Path(__file__).with_name('education_web.py')
+    process = subprocess.Popen([sys.executable, '-I', '-B', str(runner), 'serve',
+                                str(host), '--port', '0'], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+    port = None
+    checks = 0
+
+    def check(condition):
+        nonlocal checks
+        assert condition
+        checks += 1
+
+    try:
+        url = process.stdout.readline().split()[0]
+        port = int(url.rsplit(':', 1)[1])
+
+        def event(action, request='', sample='algebra'):
+            data = json.dumps(dict(action=action, request=request, sample=sample)).encode()
+            with urlopen(Request(url + '/event', data=data,
+                                 headers={'Content-Type': 'application/json', 'Origin': url}), timeout=5) as response:
+                return json.load(response)
+
+        with urlopen(url, timeout=5) as response:
+            page = response.read().decode()
+            check(response.status == 200 and '当前请求状态' in page and '合成教师拒绝' in page)
+            check("connect-src 'self'" in response.headers['Content-Security-Policy'])
+        initial = event('state')
+        check(initial['status'] == 'idle' and not initial['simulated_permit'])
+        check(not event('approve')['accepted'])
+        a = event('submit')['request']
+        check(event('state')['status'] == 'pending')
+        check(not event('permit', a)['accepted'])
+        suggestion = event('suggest', a)
+        check(suggestion['accepted'] and suggestion['policy_result'] == 0 and not suggestion['simulated_permit'])
+        check(not event('permit', a)['accepted'])  # Education alone is never approval.
+        approved = event('approve', a)
+        check(approved['approval'] == 'approved' and approved['simulated_permit'])
+        check(event('permit', a)['accepted'])
+        check(not event('reject', a)['accepted'])  # First decision wins.
+        b = event('submit')['request']
+        check(a != b and not event('permit', a)['accepted'])
+        check(not event('approve', a)['accepted'])
+        check(not event('suggest', a)['accepted'])
+        check(event('state')['approval'] == 'none')
+        check(event('suggest', b)['accepted'])
+        rejected = event('reject', b)
+        check(rejected['approval'] == 'rejected' and not rejected['simulated_permit'])
+        check(not event('approve', b)['accepted'])
+        check(not event('permit', b)['accepted'])
+        c = event('submit', sample='dance')['request']
+        early = event('approve', c)
+        check(early['accepted'] and not early['simulated_permit'])
+        denied = event('suggest', c)
+        check(denied['policy_result'] == 1 and not denied['simulated_permit'])
+        check(not event('permit', c)['accepted'])
+        d = event('submit')['request']
+        check(event('approve', d)['accepted'])
+        check(event('suggest', d)['simulated_permit'])
+        check(not event('permit', a)['accepted'])  # Old target fails even while current is permitted.
+        check(event('state')['simulated_permit'])
+        check(not event('suggest', d)['accepted'])
+        check('error' in event('submit', sample='arbitrary'))
+        check(event('state')['request'] == d)
+        for headers, data, expected in [
+            ({'Content-Type': 'application/json', 'Origin': 'https://example.invalid'}, b'{"action":"state"}', 403),
+            ({'Content-Type': 'application/json', 'Host': 'example.invalid'}, b'{"action":"state"}', 403),
+            ({'Content-Type': 'text/plain'}, b'{"action":"state"}', 400),
+            ({'Content-Type': 'application/json'}, b'{"action":1}', 400),
+            ({'Content-Type': 'application/json'}, b'x' * 1025, 400),
+        ]:
+            try:
+                urlopen(Request(url + '/event', data=data, headers=headers), timeout=5)
+                raise AssertionError('bad request accepted')
+            except HTTPError as error:
+                check(error.code == expected)
+        check(event('state')['request'] == d)
+    finally:
+        process.send_signal(signal.SIGINT)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        errors = process.stderr.read()
+        process.stdout.close()
+        process.stderr.close()
+        assert process.returncode == 0, errors
+        if port is not None:
+            with socket.socket() as probe:
+                check(probe.connect_ex(('127.0.0.1', port)) != 0)
+    print(f'native web HTTP checks={checks} passed; listener released')
+
+
+if __name__ == '__main__':
+    main()

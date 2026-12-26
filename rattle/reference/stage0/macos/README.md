@@ -1308,6 +1308,65 @@ Compilation succeeded without a new limitation. No proof, backend expansion,
 component installation, real device/video/data, model/API call or cryptanalysis
 was involved; existing untracked workspace evidence and local outputs remain.
 
+### Loopback synthetic approval page
+
+Baseline: `50685052da4fdbc6aae7aaf44fe2b70d1643d35f`.
+[education_web.py](education_web.py) adds a minimal Python-standard-library
+HTTP page at `127.0.0.1` only. Its persistent serial
+[Swift host](education_web.swift) reuses `OfflineSyntheticRules` from the text
+CLI, `Replay`, and `ApprovalDemo`; it requires `NATIVE_REPLAY` and
+`NATIVE_APPROVAL`. The existing assembly is assembled unchanged. The build
+runner verifies arm64 format, definitions and direct calls for `education`,
+`replay_matches`, and `approval_permit`. There is no JavaScript/Python permit
+predicate or Swift fallback in this page build.
+
+The page selects one of two exact synthetic samples, submits a fresh request,
+generates an offline suggestion, and supplies an explicit synthetic teacher
+approve/reject fixture event. It displays current request/session, pending or
+classified state, native policy result, approval result, evidence and simulated
+permit. The target selector retains old request IDs so stale suggestions,
+approvals and permit checks can be reproduced. Switching requests clears the
+decision; first decision wins. Only a completed policy allow plus a matching
+current request and explicit approval produces the inert permit through the
+existing native gate. Approval cannot override a native policy deny.
+
+Build using a previously validated `--emit-approval` assembly and a fresh
+output directory under the authorized scratch directory (`$SCRATCH` above):
+
+```sh
+src=rattle/reference/stage0/macos
+ASSEMBLY="$SCRATCH/approval-native-4dfb-emit/approval/generated.s"
+WEB_OUT="$SCRATCH/education-web-50685052-build"
+/usr/bin/python3 -I -B "$src/education_web.py" build "$ASSEMBLY" "$WEB_OUT"
+/usr/bin/python3 -I -B "$src/education_web_test.py" "$WEB_OUT/education-swift"
+/usr/bin/python3 -I -B "$src/education_web.py" serve "$WEB_OUT/education-swift" --port 8765
+```
+
+Open `http://127.0.0.1:8765/`. Ctrl-C closes the listener and the child host.
+`--port 0` selects an ephemeral port and prints its actual local URL. Every
+restart creates a fresh in-memory fixture session. The demo shares one serial
+state across tabs and limits a session to 128 requests. There is no persistence,
+request-path logging, external script, account, API, device or real playback.
+Host and Origin checks reject nonlocal browser requests; events require bounded
+JSON input. These checks do not establish teacher identity: approve/reject
+buttons are explicitly synthetic trusted-fixture events, not authentication.
+
+Validation on 2026-12-26 used configured model `openai/gpt-6.1-sol`, initial
+AppleClamshellState `No`, existing Apple compiler tools and Python. No compiler
+source build, proof command, installation or cryptanalysis was run. The reused
+assembly SHA-256 is
+`5672642fe32209e689936e12de209e2cb4211010206c28b742e3b724b745b518`.
+The real HTTP → serial Swift → native Rattle test passed 36 assertions covering
+pending/no approval, matching approval, rejection, first decision, stale events
+even while the current request is permitted, policy deny, malformed/nonlocal
+requests and released listener after shutdown. The original approval comparison
+also passed 26 assertions on each host with identical results and all 771 native
+gate checks. Build evidence and regression outputs stay under `$SCRATCH` in
+`education-web-50685052-build` and `education-web-50685052-regression`.
+No browser tool was available in this worker session; rendered browser clicks
+were not checked. The page route and its real event endpoint were checked over
+HTTP, not with a mocked permit implementation.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
