@@ -14,8 +14,9 @@ sys.dont_write_bytecode = True
 def main():
     host = Path(sys.argv[1]).resolve()
     runner = Path(__file__).with_name('education_web.py')
+    media_flags = ['--synthetic-media', str(Path(sys.argv[2]).resolve())] if len(sys.argv) > 2 else []
     process = subprocess.Popen([sys.executable, '-I', '-B', str(runner), 'serve',
-                                str(host), '--port', '0'], stdout=subprocess.PIPE,
+                                str(host), '--port', '0', *media_flags], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
     port = None
     checks = 0
@@ -41,10 +42,18 @@ def main():
             check("connect-src 'self'" in response.headers['Content-Security-Policy'])
         initial = event('state')
         check(initial['status'] == 'idle' and not initial['simulated_permit'])
+        def denied_media(request):
+            try:
+                urlopen(url + '/media/' + request, timeout=5)
+                raise AssertionError('media allowed without current permit')
+            except HTTPError as error:
+                check(error.code == 403)
+        denied_media('1')
         check(not event('approve')['accepted'])
         a = event('submit')['request']
         check(event('state')['status'] == 'pending')
         check(not event('permit', a)['accepted'])
+        denied_media(a)
         suggestion = event('suggest', a)
         check(suggestion['accepted'] and suggestion['policy_result'] == 0 and not suggestion['simulated_permit'])
         check(not event('permit', a)['accepted'])  # Education alone is never approval.
@@ -73,9 +82,21 @@ def main():
         check(event('suggest', d)['simulated_permit'])
         check(not event('permit', a)['accepted'])  # Old target fails even while current is permitted.
         check(event('state')['simulated_permit'])
+        if media_flags:
+            with urlopen(url + '/media/' + d, timeout=5) as response:
+                body = response.read()
+                check(response.headers['Content-Type'] == 'video/mp4' and body[4:8] == b'ftyp')
+            check(event('state')['media_reads'] == 1)
+        denied_media(a)
         check(not event('suggest', d)['accepted'])
         check('error' in event('submit', sample='arbitrary'))
         check(event('state')['request'] == d)
+        check(not event('revoke', a)['accepted'])
+        revoked = event('revoke', d)
+        check(revoked['accepted'] and revoked['approval'] == 'revoked' and not revoked['simulated_permit'])
+        check(not event('approve', d)['accepted'])
+        check(not event('permit', d)['accepted'])
+        denied_media(d)
         for headers, data, expected in [
             ({'Content-Type': 'application/json', 'Origin': 'https://example.invalid'}, b'{"action":"state"}', 403),
             ({'Content-Type': 'application/json', 'Host': 'example.invalid'}, b'{"action":"state"}', 403),

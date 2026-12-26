@@ -53,6 +53,11 @@ import Foundation
                         accepted = demo.trustedFixtureTeacher(target, decision: action == "approve" ? .approve : .reject)
                         if accepted { decision = action == "approve" ? "approved" : "rejected" }
                     }
+                case "revoke":
+                    if let target {
+                        accepted = demo.revoke(target)
+                        if accepted { decision = "revoked" }
+                    }
                 case "permit": accepted = target.map { demo.simulatedPermit(for: $0) != nil } ?? false
                 default: throw CLIError.invalid("unknown event")
                 }

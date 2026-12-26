@@ -38,6 +38,15 @@ struct ApprovalDemo {
         return true
     }
 
+    // A fixture revocation is final for this request, like an explicit rejection.
+    @discardableResult
+    mutating func revoke(_ request: Request) -> Bool {
+        guard let current = replay.current, current.request.matches(request),
+              teacherDecision == .approve else { return false }
+        teacherDecision = .reject
+        return true
+    }
+
     func simulatedPermit(for request: Request) -> SimulatedPlaybackPermit? {
         #if NATIVE_APPROVAL
         // Absent playback maps to three absent conditions, never an allow code.

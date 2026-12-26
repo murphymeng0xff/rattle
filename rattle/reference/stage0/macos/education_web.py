@@ -21,12 +21,24 @@ def build(assembly, output):
              host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit'))
 
 
-def serve(host, port):
+def serve(host, port, synthetic_media=None):
     pipeline.check_lid()
+    media = synthetic_media.read_bytes() if synthetic_media else None
     child = subprocess.Popen([str(host.resolve())], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, text=True, bufsize=1)
     page = Path(__file__).with_suffix('.html').read_bytes()
     authority = None
+    media_reads = 0
+
+    def native(event):
+        child.stdin.write(json.dumps(event) + '\n')
+        child.stdin.flush()
+        result = child.stdout.readline()
+        if not result:
+            raise ValueError('native host stopped')
+        output = json.loads(result)
+        output.update(media_enabled=media is not None, media_reads=media_reads)
+        return output
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -38,7 +50,7 @@ def serve(host, port):
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(data)
 
@@ -46,10 +58,20 @@ def serve(host, port):
             return self.headers.get('Host') == authority
 
         def do_GET(self):
+            nonlocal media_reads
             if not self.local():
                 return self.reply(403, b'{"error":"invalid host"}')
             if self.path == '/':
                 return self.reply(200, page, 'text/html; charset=utf-8')
+            if self.path.startswith('/media/') and self.path[7:].isascii() and self.path[7:].isdigit():
+                request = self.path[7:]
+                # Recheck the existing native permit for every media GET. Never
+                # accept approval/policy flags from HTTP or a stale URL.
+                result = native({'action': 'permit', 'request': request})
+                if media is None or not result.get('target_permit'):
+                    return self.reply(403, b'{"error":"no current native permit"}')
+                media_reads += 1
+                return self.reply(200, media, 'video/mp4')
             self.reply(404, b'{"error":"not found"}')
 
         def do_POST(self):
@@ -66,12 +88,7 @@ def serve(host, port):
                 event = json.loads(self.rfile.read(size))
                 if not isinstance(event, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in event.items()):
                     raise ValueError('string event fields required')
-                child.stdin.write(json.dumps(event) + '\n')
-                child.stdin.flush()
-                result = child.stdout.readline()
-                if not result:
-                    raise ValueError('native host stopped')
-                self.reply(200, result.encode())
+                self.reply(200, json.dumps(native(event)).encode())
             except (ValueError, BrokenPipeError):
                 self.reply(400, b'{"error":"invalid event or unavailable native host"}')
 
@@ -105,8 +122,10 @@ if __name__ == '__main__':
     runner = commands.add_parser('serve')
     runner.add_argument('host', type=Path)
     runner.add_argument('--port', type=int, default=8765)
+    runner.add_argument('--synthetic-media', type=Path,
+                        help='opt in to a silent original MP4 made by education_synthetic_video.swift')
     args = parser.parse_args()
     if args.command == 'build':
         build(args.assembly, args.output)
     else:
-        serve(args.host, args.port)
+        serve(args.host, args.port, args.synthetic_media)
