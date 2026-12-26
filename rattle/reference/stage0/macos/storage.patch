@@ -23,7 +23,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1574,103 @@
+@@ -1560,3 +1574,127 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -65,8 +65,22 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  abbrev read_byte : PrivateEnv → Local → Option ℕ
 +  read_byte env id = elim (env id) [ some (byte_value n) ↦ some n | _ ↦ none ]
 +
++  abbrev copy_array : Context → PrivateEnv → Local → Option PrivateValue
++  copy_array ctx env src = do
++    ty ← get_elem? types src
++    n ← private_length ctx ty
++    value ← env src
++    _ ← only_if (fits_private ty value) tt
++    elim value [ array_value i xs ↦ only_if (eqb (length xs) n) (array_value i xs) | _ ↦ none ]
++
 +  abbrev private_rhs : Context → PrivateEnv → Rvalue → Option PrivateValue
 +  private_rhs _ _ (operand (constant (int u8) n)) = only_if (ltb n 256) (byte_value n)
++  private_rhs ctx env (operand (copy src)) = elim (env src) [
++      some (byte_value n) ↦ some (byte_value n)
++    | some (index_value k) ↦ do
++        ty ← get_elem? types src
++        only_if (same_private_ty ty usize) (index_value k)
++    | _ ↦ copy_array ctx env src ]
 +  -- Check the index against the actual array at projection via get_elem?.
 +  private_rhs _ _ (operand (constant usize n)) = some (index_value n)
 +  private_rhs ctx env (construct (Ty.generic i) zero args) = do
@@ -115,6 +129,16 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    after ← private_store env p ty src
 +    private_body state rest after
 +  -- The array copy exits both blocks, skipping the unreachable statement.
++  private_body state (block (block (assign id (operand (copy from_id)) ⨾
++      Statement.store (deref (copy q) dest_ty) (copy src) ⨾ exit (suc zero) ⨾ skip) ⨾
++      unreachable ⨾ skip) ⨾ rest) env = do
++    _ ← only_if (eqb id src) tt
++    _ ← elim (env id) [ none ↦ some tt | _ ↦ none ]
++    local_ty ← get_elem? types id
++    value ← copy_array state.context env from_id
++    _ ← only_if (fits_private local_ty value) tt
++    after ← private_store (update env id value) q dest_ty src
++    private_body state rest after
 +  private_body state (block (block (assign id (Rvalue.load (deref (copy p) ty)) ⨾
 +      Statement.store (deref (copy q) dest_ty) (copy src) ⨾ exit (suc zero) ⨾ skip) ⨾
 +      unreachable ⨾ skip) ⨾ rest) env = do
@@ -127,7 +151,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  private_body _ _ _ = none
 
    abbrev mutual
-@@ -1589,3 +1703,18 @@
+@@ -1589,3 +1727,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -146,7 +170,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1726,14 @@
+@@ -1597,2 +1750,14 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
