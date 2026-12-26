@@ -306,6 +306,87 @@ The binary hash is a local reproducibility observation, not a cross-toolchain
 promise. Local `bench-results.out` and `bench-code.out` preserve detailed evidence;
 logs contain paths and should remain local.
 
+## Swift macOS host with a minimal C ABI
+
+The targeted survey at baseline `ebcbb07a5e1b0425ba8932e79bffbf6a8a9dbb28`
+found the fixed, stdin-driven C and native C benchmark bridges above, but no
+Swift host in this directory. [`education.h`](education.h) declares only
+`uint8_t education(uint8_t app, uint8_t purpose)` (plus its standard integer
+header and include guard). Swift's C importer maps these bytes to `UInt8` and
+supplies the C calling convention. There is no C wrapper implementation.
+[`education_swift.swift`](education_swift.swift) calls the linked Rattle
+function directly six times within a single process.
+
+Reuse the unchanged `education/generated.s` retained by a previously validated
+education run. No saved standalone object was present in the inspected export
+output, so the driver assembles that existing export into `education.o` with
+Apple clang and links the object directly with `swiftc`. It does not invoke
+AnTT, regenerate Rattle, run the old regression, run a proof or install tools.
+
+From the repository root, set `ASSEMBLY` to that validated assembly and `SCRATCH`
+to an authorized TMPDIR/opencode scratch directory. Both output directories
+must be new; the original assembly and previous evidence are preserved.
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/xcrun swiftc --version
+/usr/bin/python3 -I -B "$src/education_swift.py" "$ASSEMBLY" "$SCRATCH/swift-run1"
+/usr/bin/python3 -I -B "$src/education_swift.py" "$ASSEMBLY" "$SCRATCH/swift-run2"
+```
+
+The essential bridge commands, performed by the driver, are:
+
+```sh
+clang -arch arm64 -c "$ASSEMBLY" -o "$work/education.o"
+xcrun swiftc -module-cache-path "$work/module-cache" \
+  -import-objc-header "$src/education.h" "$src/education_swift.swift" \
+  "$work/education.o" -o "$work/education-swift"
+arch -arm64 "$work/education-swift"
+```
+
+Here `work` is an existing authorized output directory. Despite the compiler
+option's name, the imported header is ordinary C and contains no Objective-C
+declarations. The driver checks lid state before and after every subprocess
+and during longer steps, requires arm64 Mach-O object/executable formats, and
+records versions, symbols, disassembly, output and hashes locally. It also
+requires a defined `_education` symbol and a direct `bl _education` instruction.
+Local logs contain paths and are not intended for publication.
+
+### Observed validation, 2026-12-26
+
+Configured model `openai/gpt-6.1-sol`; initial `AppleClamshellState = No`.
+The existing Apple command line tools provided Swift 6.4
+(`swiftlang-6.4.0.34.1`, target `arm64-apple-macosx26.0`). Two fresh-output runs
+passed compilation, linking, format, direct-call and execution checks, with
+identical output:
+
+```text
+educational-allow app=7 purpose=1 result=0
+noneducational-deny app=7 purpose=2 result=1
+other-app-preserve app=9 purpose=1 result=2
+pending-classification app=7 purpose=0 result=3
+unsupported-purpose app=7 purpose=255 result=4
+other-app-pending-preserve app=9 purpose=0 result=2
+same-process cases=6 passed
+```
+
+Both runs produced these SHA-256 values:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Existing export assembly | `6e38420d8ea2c7687d637ed7a4fbfa9bd103567e4e8477d37d91a81362a6598b` |
+| Assembled export object | `8b28b8746b4eb81c1b55b2e2a09292f203b85109aa53c401f9bbd793a0a4cc5d` |
+| Linked Swift host | `f1fd44bec33521b0fd3d14502d07edd855697c2cda026213db8e2a0341a693dc` |
+
+This demonstrates a macOS ARM64 Swift host calling the existing Rattle policy
+in-process through this two-byte C ABI. The representative Swift cases are not
+an exhaustive ABI test or a compiler correctness proof. The earlier exhaustive
+C result is retained evidence, not a newly executed test here. All inputs are
+synthetic; purpose is caller-supplied, pending remains symbolic, and preserve
+does not implement another application's behavior. No real data, services,
+classification, OS enforcement, UI integration or iPadOS deployment was tested.
+The hashes are local repeatability observations, not cross-toolchain promises.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
