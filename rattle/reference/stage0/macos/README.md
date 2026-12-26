@@ -216,6 +216,96 @@ if a caller leaves stdin open (each matrix process has a five-second timeout).
 No real app data, model calls, device controls or production integrations are
 used; no product default for pending classification is selected.
 
+## Exhaustive education consistency and native-call microbenchmark
+
+The targeted survey at baseline `5146a4dfcc4752e2cdff70c59fc485949a34bb1c`
+found `education_test.py` (16 process-level examples) and the export ABI above;
+there was no benchmark under `rattle/reference/stage0`. The new
+`education_bench.py` reuses only `test.py --emit-education`, without running the
+default regression, old acceptance suite or proof checks. No Rattle source or
+export ABI is changed.
+
+With the already built native `ANTT`, run from the repository root:
+
+```sh
+# SCRATCH is an authorized TMPDIR/opencode directory; results must be new.
+TMPDIR="$SCRATCH" /usr/bin/python3 -I -B \
+  rattle/reference/stage0/macos/education_bench.py \
+  "$ANTT" "$SCRATCH/education-bench-run1"
+TMPDIR="$SCRATCH" /usr/bin/python3 -I -B \
+  rattle/reference/stage0/macos/education_bench.py \
+  "$ANTT" "$SCRATCH/education-bench-run2"
+```
+
+The driver requires an open lid before generation and each subsequent step,
+and monitors it while subprocesses run. All generated source snapshots,
+assembly, executables and local logs stay under the requested scratch output.
+It links `education_bench.c`, the independent `education_reference.c` and the
+unaltered generated assembly using Apple clang `-arch arm64 -O2 -fno-lto`.
+Both policies have exactly `uint8_t (uint8_t, uint8_t)` ABI. In one process,
+the harness calls both for each ordered raw-byte pair, app 0..255 and purpose
+0..255, counting individual mismatches before any timing. This bypasses stdin
+framing, so malformed-input behavior remains covered by the existing examples.
+
+The same noinline batch runner then loads a volatile function pointer once
+and performs indirect native calls over the same two byte arrays in the same
+order. The C implementation is noinline in a separate translation unit, with
+LTO disabled. Every return contributes to an escaping volatile checksum;
+each measured batch must equal **33,683,456**. Disassembly was inspected:
+the inner loop has two `ldrb` argument loads into `w0`/`w1`, `blr x22`, an
+accumulating add and a backedge, and both policy symbols contain runtime code.
+This prevents constant folding or elimination of the policy calls.
+
+After 16 warmup passes per policy, each of 12 paired samples makes 256 complete
+passes (**16,777,216 calls per policy**), alternating Rattle-first/C-first.
+`CLOCK_MONOTONIC_RAW` encloses only the batch, including its common loop,
+array loads, indirect call and checksum overhead. Process startup, generation,
+linking, exhaustive comparison, warmup, stdin and printing are outside timing.
+There is no overhead subtraction, CPU pinning or frequency control. Uniform
+byte enumeration heavily weights the preserve path (255/256 of app IDs),
+and is not a representative workload for any product.
+
+### Observed repetition, 2026-12-26
+
+Model `openai/gpt-6.1-sol`, lid `AppleClamshellState = No`, Apple M5,
+macOS 26.7.3 (25G342), Apple clang 21.0.0 (clang-2100.3.34.2).
+Two fresh-output invocations passed emission, linking, arm64 format, symbols,
+execution and unchanged-binary checks. Both independently reported:
+
+```text
+pairs=65536 mismatches=0 histogram=1,1,65280,1,253
+sha256=865609515ede115c4bcef0e4d5a12a6dbe9ee129a6bdcddf985750013d40daf8
+```
+
+Histogram entries correspond to results 0, 1, 2, 3 and 4. All 48 timed
+batches returned the expected checksum. Below are all samples in ns/call;
+even samples run Rattle first, odd samples C first.
+
+| Sample | Run 1 Rattle | Run 1 C | Run 2 Rattle | Run 2 C |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 1.489875 | 1.367636 | 1.289921 | 1.051359 |
+| 1 | 0.840659 | 1.020422 | 0.724298 | 0.840460 |
+| 2 | 0.723183 | 0.674109 | 0.675698 | 0.673888 |
+| 3 | 0.674543 | 0.674074 | 0.675142 | 0.677223 |
+| 4 | 0.675085 | 0.673880 | 0.674454 | 0.675509 |
+| 5 | 0.681706 | 0.674963 | 0.676957 | 0.682687 |
+| 6 | 0.682617 | 0.675773 | 0.675167 | 0.678572 |
+| 7 | 0.675763 | 0.675316 | 0.675959 | 0.677447 |
+| 8 | 0.677474 | 0.674742 | 0.676418 | 0.680203 |
+| 9 | 0.674814 | 0.675961 | 0.676629 | 0.674486 |
+| 10 | 0.676652 | 0.674553 | 0.675164 | 0.675683 |
+| 11 | 0.676642 | 0.674347 | 0.674966 | 0.676731 |
+
+**Conclusion is limited to consistency:** all 65,536 byte pairs match the
+independent C rules in both runs. Timing has substantial initial drift despite
+warmup, and the small later differences change direction between runs. These
+samples do not establish a speed advantage or equivalence and cannot be
+extrapolated from this single-machine microbenchmark to a product. This is
+synthetic policy testing only, with no real data, services or classification.
+The binary hash is a local reproducibility observation, not a cross-toolchain
+promise. Local `bench-results.out` and `bench-code.out` preserve detailed evidence;
+logs contain paths and should remain local.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
