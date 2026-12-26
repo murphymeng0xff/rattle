@@ -511,6 +511,78 @@ must rebuild and validate for their own SDK, target and ABI. The policy still
 uses synthetic caller-supplied bytes and performs no classification. These
 six cases and local repeatable hashes are not a proof or exhaustive ABI test.
 
+## Offline Swift Package consumer of the retained static library
+
+At baseline `b2767cc14e5be1902b9f2e0c309c5ba9cc5c5894`, the targeted
+survey found the static archive, public C header and Swift cases above, but no
+tracked `Package.swift` or module map. [`education_swiftpm.py`](education_swiftpm.py)
+creates two minimal local packages in a fresh authorized scratch directory:
+
+* `Education` exposes a `CEducation` system-library product with the unchanged
+  `education.h` and a Clang module map containing `link "education"`.
+* Independent `Host` declares `.package(path: "../Education")`, depends on that
+  product, and prepends `import CEducation` to the existing six-case Swift host.
+
+There is no C implementation shim or Swift wrapper. The retained `libeducation.a`
+is copied unchanged into `Education/lib`; it is not rebuilt or regenerated.
+The consumer supplies the archive search path explicitly with
+`-Xlinker -L.../Education/lib`. A system-library target and its module map expose
+declarations and the link name, but do not automatically distribute or locate
+the archive. This is a local integration recipe, not a self-contained remote
+binary package or a new repository-wide Swift Package.
+
+From the repository root, set `ARCHIVE` to a previously validated static library
+and `SCRATCH` to an existing authorized temporary root:
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/education_swiftpm.py" "$ARCHIVE" "$SCRATCH/package-run1"
+/usr/bin/python3 -I -B "$src/education_swiftpm.py" "$ARCHIVE" "$SCRATCH/package-run2"
+```
+
+Each output directory must be new. The script uses the installed `xcrun swift
+build`, only a local path dependency, explicit scratch/cache directories,
+`--arch arm64`, and `--disable-sandbox`. It obtains the executable directory via
+`--show-bin-path` instead of assuming a particular SwiftPM build-system layout.
+Manifests use tools version 6.0 and `.macOS("26.0")`; the `.v26` constant requires
+PackageDescription 6.2 and is unavailable to a 6.0 manifest even with Swift 6.4.
+No dependency embeds unsafe build flags. The driver checks lid state around
+commands, arm64 archive/host formats, the imported module and supplied search
+path in verbose build output, defined `_education`, a direct `bl _education`,
+actual execution, and unchanged source/copied archive and executable hashes.
+
+### Observed package validation, 2026-12-26
+
+Actual model `openai/gpt-6.1-sol`; `AppleClamshellState = No`. Two independent
+fresh-output final builds using installed Apple Swift 6.4 passed all six
+same-process cases, each ending `same-process cases=6 passed`. The unchanged
+input archive SHA-256 was
+`893849e0f3f5a0b8a8c1717747a8e46e789cacab2d02ce7aa2cea7ef4b8a26f7`.
+Header SHA-256 was
+`87cd2feb531263e9ebdc79f12f440cfe7d44fb5353584b312e5eb61e3c0fd54d`.
+Host hashes differed across fresh directories; these debug builds include
+local build context, so the result is reproducible behavior, not byte-identical
+host artifacts. Verbose output showed SwiftPM using the installed Apple build
+system, importing the module map and linking with the requested library search
+path. The module's link directive is handled by autolinking; a literal
+`-leducation` need not appear in the printed Swift driver command.
+
+The final host's load commands reported macOS (platform 1), minimum OS 26.0
+and SDK 26.0; compiler commands selected the installed MacOSX27.0 SDK. Dynamic
+dependencies contained system/Swift libraries and no `libeducation` dylib.
+The installed linker also emitted missing optional CommandLineTools search-path
+warnings while succeeding. Initial manifest and evidence-path/check failures
+are retained locally alongside successful runs.
+
+Only ARM64 macOS execution on this host was validated. The declared minimum
+is conservative, not a test on macOS 26.0 or a portability guarantee for the
+retained object. No Intel, Linux, iOS/iPadOS, simulator, device, signing workflow,
+framework/XCFramework or remote dependency distribution was validated. These
+are synthetic caller-supplied bytes, with no classification or OS enforcement.
+No tool installation, Rattle/AnTT invocation, old acceptance or proof run,
+model/API call or real device connection was involved. Generated manifests,
+paths, logs, caches and binaries remain in local scratch storage.
+
 ## Synthetic playback event replay in Swift
 
 The targeted survey at baseline `46bcb31a0c39b6a754ac570251b26eec8c3f693b`

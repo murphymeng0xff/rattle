@@ -1,0 +1,88 @@
+"""Exercise an offline local Swift package from an independent executable package."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from education_swift import sha256
+import test as pipeline
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit('usage: education_swiftpm.py VALIDATED_STATIC_LIBRARY NEW_OUTPUT_DIRECTORY')
+    archive = Path(sys.argv[1]).resolve()
+    output = Path(sys.argv[2]).resolve()
+    source = Path(__file__).resolve().parent
+    pipeline.check_lid()
+    original_hash = sha256(archive)
+    output.mkdir()  # Preserve previous evidence.
+    os.environ['TMPDIR'] = str(output)
+    package = output / 'Education'
+    module = package / 'Sources/CEducation'
+    module.mkdir(parents=True)
+    shutil.copyfile(source / 'education.h', module / 'education.h')
+    (module / 'module.modulemap').write_text(
+        'module CEducation [system] {\n'
+        '  header "education.h"\n  link "education"\n  export *\n}\n')
+    (package / 'lib').mkdir()
+    library = package / 'lib/libeducation.a'
+    shutil.copyfile(archive, library)
+    (package / 'Package.swift').write_text('''// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "Education", platforms: [.macOS("26.0")],
+    products: [.library(name: "CEducation", targets: ["CEducation"])],
+    targets: [.systemLibrary(name: "CEducation")])
+''')
+    host = output / 'Host'
+    (host / 'Sources/Host').mkdir(parents=True)
+    (host / 'Sources/Host/main.swift').write_text(
+        'import CEducation\n' + (source / 'education_swift.swift').read_text())
+    (host / 'Package.swift').write_text('''// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "Host", platforms: [.macOS("26.0")],
+    dependencies: [.package(path: "../Education")],
+    targets: [.executableTarget(name: "Host", dependencies: [
+        .product(name: "CEducation", package: "Education")])])
+''')
+    pipeline.run(output, 'swift-version', ['/usr/bin/xcrun', 'swift', '--version'])
+    architecture = pipeline.run(output, 'archive-architecture',
+                                ['/usr/bin/lipo', '-archs', str(library)])
+    pipeline.require(architecture == 'arm64', 'expected arm64-only archive')
+    # The module map names the library; the independent consumer supplies -L.
+    # No unsafe flags are embedded in the dependency and no remote dependencies exist.
+    build = ['/usr/bin/xcrun', 'swift', 'build',
+                 '--package-path', str(host), '--scratch-path', str(output / 'build'),
+                 '--cache-path', str(output / 'cache'), '--disable-sandbox',
+                 '--arch', 'arm64', '-Xlinker', '-L' + str(package / 'lib')]
+    pipeline.run(output, 'swiftpm-build', [*build, '-v'], timeout=120)
+    bin_path = pipeline.run(output, 'swiftpm-bin-path', [*build, '--show-bin-path'])
+    binary = Path(bin_path) / 'Host'
+    fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', str(binary)])
+    pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
+    symbols = pipeline.run(output, 'host-symbols', ['/usr/bin/nm', '-n', str(binary)])
+    pipeline.require(' T _education' in symbols, 'missing linked education definition')
+    code = pipeline.run(output, 'host-code', ['/usr/bin/otool', '-tvV', str(binary)])
+    pipeline.require('\tbl\t_education' in code, 'missing direct call')
+    build_log = (output / 'swiftpm-build.out').read_text() + (output / 'swiftpm-build.log').read_text()
+    pipeline.require('-L' + str(package / 'lib') in build_log and str(module) in build_log,
+                     'missing module or archive link evidence')
+    binary_hash = sha256(binary)
+    text = pipeline.run(output, 'host-results', ['/usr/bin/arch', '-arm64', str(binary)])
+    pipeline.require(text.endswith('same-process cases=6 passed'), 'incomplete results')
+    pipeline.require(sha256(archive) == sha256(library) == original_hash, 'archive changed')
+    pipeline.require(sha256(binary) == binary_hash, 'host changed')
+    evidence = {'archive_sha256': original_hash, 'host_sha256': binary_hash,
+                'header_sha256': sha256(module / 'education.h'), 'results': text.splitlines()}
+    (output / 'summary.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    print(json.dumps(evidence, indent=2))
+
+
+if __name__ == '__main__':
+    main()
