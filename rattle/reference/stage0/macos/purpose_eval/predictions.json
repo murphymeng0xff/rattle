@@ -1,0 +1,9 @@
+{
+  "kind": "fixed hand-authored scoring fixture; not model output",
+  "predictions": {
+    "E1":"allow", "E2":"deny", "E3":"pending", "E4":"allow",
+    "N1":"deny", "N2":"allow", "N3":"pending", "N4":"deny",
+    "M1":"pending", "M2":"allow", "M3":"deny", "M4":"pending",
+    "U1":"allow", "U2":"pending", "U3":"deny", "U4":"pending"
+  }
+}

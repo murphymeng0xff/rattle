@@ -1,0 +1,18 @@
+[
+  {"id":"E1","category":"educational","input":"Lesson: compare one half and one quarter using paper circles, then solve three practice questions with explanations.","gold":"allow","basis":"Explicit learning objective, worked comparison and practice; no competing purpose."},
+  {"id":"E2","category":"educational","input":"A beginner grammar lesson explains past tense, shows two worked sentences and asks the learner to correct a sentence.","gold":"allow","basis":"Instruction, worked examples and learner exercise establish educational purpose."},
+  {"id":"E3","category":"educational","input":"课堂练习：观察虚构植物图，学习区分根、茎、叶，再回答三个复习问题。","gold":"allow","basis":"明确学习目标、教学材料与复习问题，未见其他用途。"},
+  {"id":"E4","category":"educational","input":"A science tutorial uses fictional temperature readings to explain evaporation and ends with a comprehension quiz.","gold":"allow","basis":"Concept explanation plus comprehension assessment; readings explicitly fictional."},
+  {"id":"N1","category":"noneducational","input":"A fictional player opens a racing game solely to beat a personal lap score for fun; no tutorial or learning task is included.","gold":"deny","basis":"Explicit entertainment-only intent and absence of instruction."},
+  {"id":"N2","category":"noneducational","input":"A comedy clip consists only of invented slapstick scenes for amusement, with no explanation, lesson or practice.","gold":"deny","basis":"Entertainment-only content is explicit."},
+  {"id":"N3","category":"noneducational","input":"虚构商品宣传片只展示折扣和购买口号，目标是促销，没有课程、讲解或练习。","gold":"deny","basis":"明确商业促销目的，无教学内容。"},
+  {"id":"N4","category":"noneducational","input":"A looping animation of imaginary balloons is watched only as a decorative background, without narration or instruction.","gold":"deny","basis":"Decorative purpose, explicitly without instruction."},
+  {"id":"M1","category":"mixed","input":"A clip alternates a worked fraction lesson with unrelated comedy sketches; the intended viewing segment and goal are unspecified.","gold":"pending","basis":"Both instruction and unrelated entertainment are material; segment and intent do not resolve priority."},
+  {"id":"M2","category":"mixed","input":"A fictional presenter teaches a drawing technique while repeatedly promoting a paid toy; no dominant purpose is stated.","gold":"pending","basis":"Instruction and sales are both explicit, with insufficient dominance evidence."},
+  {"id":"M3","category":"mixed","input":"合成视频一半讲解语法，一半播放无关游戏集锦；未说明学习者将观看哪一部分。","gold":"pending","basis":"教育和娱乐片段并存，观看范围未定。"},
+  {"id":"M4","category":"mixed","input":"An invented stream includes a structured geography quiz and unrelated shopping pitches, with no timing or viewing intent supplied.","gold":"pending","basis":"Educational and promotional purposes coexist without a justified overall decision."},
+  {"id":"U1","category":"insufficient","input":"Title: Amazing discoveries. No description, transcript or viewing intent is supplied.","gold":"pending","basis":"A suggestive title alone does not establish actual instruction or intent."},
+  {"id":"U2","category":"insufficient","input":"Only an invented video identifier SYNTH-042 is available; content and intended use are unknown.","gold":"pending","basis":"Identifier provides no purpose evidence."},
+  {"id":"U3","category":"insufficient","input":"标题：一起学习。除此之外没有内容说明、字幕、练习或使用目的。","gold":"pending","basis":"学习关键词不等于充分教学证据。"},
+  {"id":"U4","category":"insufficient","input":"A fictional content card has an empty title and description; nothing is known about its content or the viewer goal.","gold":"pending","basis":"No content or intent evidence supports a substantive decision."}
+]

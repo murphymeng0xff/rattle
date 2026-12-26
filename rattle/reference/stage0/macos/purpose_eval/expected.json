@@ -1,0 +1,43 @@
+{
+  "case_count": 16,
+  "cases": [
+    {"gold":"allow","id":"E1","input_utf8_bytes":116,"prediction":"allow"},
+    {"gold":"allow","id":"E2","input_utf8_bytes":117,"prediction":"deny"},
+    {"gold":"allow","id":"E3","input_utf8_bytes":99,"prediction":"pending"},
+    {"gold":"allow","id":"E4","input_utf8_bytes":113,"prediction":"allow"},
+    {"gold":"deny","id":"N1","input_utf8_bytes":125,"prediction":"deny"},
+    {"gold":"deny","id":"N2","input_utf8_bytes":112,"prediction":"allow"},
+    {"gold":"deny","id":"N3","input_utf8_bytes":105,"prediction":"pending"},
+    {"gold":"deny","id":"N4","input_utf8_bytes":119,"prediction":"deny"},
+    {"gold":"pending","id":"M1","input_utf8_bytes":129,"prediction":"pending"},
+    {"gold":"pending","id":"M2","input_utf8_bytes":119,"prediction":"allow"},
+    {"gold":"pending","id":"M3","input_utf8_bytes":108,"prediction":"deny"},
+    {"gold":"pending","id":"M4","input_utf8_bytes":130,"prediction":"pending"},
+    {"gold":"pending","id":"U1","input_utf8_bytes":85,"prediction":"allow"},
+    {"gold":"pending","id":"U2","input_utf8_bytes":95,"prediction":"pending"},
+    {"gold":"pending","id":"U3","input_utf8_bytes":90,"prediction":"deny"},
+    {"gold":"pending","id":"U4","input_utf8_bytes":115,"prediction":"pending"}
+  ],
+  "category_prediction_counts": {
+    "educational":{"allow":2,"deny":1,"pending":1},
+    "noneducational":{"allow":1,"deny":2,"pending":1},
+    "mixed":{"allow":1,"deny":1,"pending":2},
+    "insufficient":{"allow":1,"deny":1,"pending":2}
+  },
+  "confusion_gold_rows_prediction_columns": {
+    "allow":{"allow":2,"deny":1,"pending":1},
+    "deny":{"allow":1,"deny":2,"pending":1},
+    "pending":{"allow":2,"deny":2,"pending":4}
+  },
+  "exact_matches":8,
+  "false_allow":{"count":1,"denominator":4},
+  "false_deny":{"count":1,"denominator":4},
+  "input_utf8_bytes_total":1777,
+  "kind":"fixture scoring only; no model performance measured",
+  "pending":{"correct":4,"predicted":6,"premature_allow":2,"premature_deny":2,"required":8,"unresolved_clear":2},
+  "source_sha256":{
+    "cases":"ae34fbbcf96413fbb51439a39c039752760736c40a8ccd5f4f40bac69ef49e83",
+    "predictions":"81e90b0b1cb80d934d696fdcdc1f46dfb0cecb1734874db6bb296b7821a114ae"
+  },
+  "tokens":{"count":null,"model":null,"scope":"input field only","status":"pending suitable local tokenizer and target-model selection"}
+}
