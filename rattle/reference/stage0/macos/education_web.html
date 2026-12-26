@@ -14,18 +14,19 @@ body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;backgro
 <section><h2>4 · 无音轨合成播放</h2><p>只有当前原生许可成立后才设置媒体地址。切换、撤销或错误会暂停并移除地址，清除播放时间与缓冲状态。</p><video id="video" aria-label="原创无音轨移动色块测试视频" preload="none" muted playsinline controls style="width:100%;max-width:480px"></video><p id="playback" role="status">尚未加载媒体</p></section>
 <details><summary>最近事件 JSON</summary><pre id="json"></pre></details>
 <script>
-const $=id=>document.getElementById(id);let busy=false;
+const $=id=>document.getElementById(id);let busy=false,needsSync=true;
 function stopMedia(){const v=$('video');v.pause();if(v.hasAttribute('src')||v.currentSrc){v.removeAttribute('src');v.load();const clean=v.cloneNode(false);clean.muted=true;v.replaceWith(clean);}$('playback').textContent='未加载媒体；旧播放状态已清除';}
 async function syncMedia(s){let v=$('video');if(!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
 async function event(action){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
 if(action==='submit'||action==='revoke')stopMedia();
 try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request:$('target').value})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');
+needsSync=false;if(s.request===null)$('target').replaceChildren();
 if(action==='submit'){const option=new Option('请求 '+s.request+' · '+s.sample,s.request);$('target').add(option);$('target').value=s.request;}
 $('state').replaceChildren();for(const [label,value] of [['当前请求',s.request??'无'],['会话',s.session??'无'],['样例',s.sample??'无'],['状态',s.status],['原生策略（0允许 / 1拒绝 / 3待定）',s.policy_result??'无'],['审批结果',s.approval],['建议依据',s.evidence],['原生路径',s.native_path]]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('state').append(dt,dd);}
 $('permit').textContent=s.simulated_permit?'当前请求：已生成模拟许可':'当前请求：无模拟许可';$('permit').style.color=s.simulated_permit?'#12633a':'#9c3325';$('event').textContent=`最近事件 ${s.event}：${s.accepted?'接受':'拒绝'}；目标许可：${s.target_permit?'有':'无'}`;$('json').textContent=JSON.stringify(s,null,2);
 await syncMedia(s);
-}catch(e){stopMedia();$('event').textContent='错误：'+e.message;}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+}catch(e){stopMedia();needsSync=true;$('target').replaceChildren();$('state').textContent='服务状态未确认；当前请求未获确认批准，等待重新同步。';$('permit').textContent='当前请求：无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null});$('event').textContent='错误：'+e.message;}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
 $('submit').onclick=()=>event('submit');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>event(b.dataset.action));event('state');
-setInterval(()=>{if($('video').hasAttribute('src')&&!busy)event('state');},500);
+setInterval(()=>{if((needsSync||$('video').hasAttribute('src'))&&!busy)event('state');},500);
 addEventListener('pagehide',stopMedia);
 </script></html>

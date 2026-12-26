@@ -1446,6 +1446,67 @@ tested; no claim is made about other browsers or external playback systems.
 Stop the independent preview with Ctrl-C in its Orca terminal, which closes its
 listener and native child without affecting the original preview.
 
+### Local service restart acceptance
+
+Baseline: `d2b2a0b2b890323bf8d98dde1e3f3cdb7250e055`.
+Restart testing used another independent checkout under authorized `$SCRATCH`,
+the already validated native `education-swift` binary and original silent MP4,
+an isolated Orca browser profile, and an Orca-managed terminal on
+`127.0.0.1:8767`. The existing `8765` and `8766` servers, files and page states
+were left intact. Configured model: `openai/gpt-6.1-sol`; initial measured
+AppleClamshellState: `No`.
+
+Actual restart reproduction found a client-only state-display problem: after
+a connection failure the player was cleared, but the old approved/permit
+display remained, and removing the media source also stopped the poll that
+would have noticed the new server. The minimal correction invalidates that
+display as **offline/unconfirmed**, clears old request options and keeps
+retrying the state query every 500 ms while disconnected. A successful response
+with no current request clears the request selector. No server persistence,
+Swift state, native Rattle gate or media-permit predicate changed.
+
+The corrected page was loaded once before acceptance; it was **not reloaded**
+between stopping and starting the tested service. Normal submit, suggestion
+and approve button clicks produced playback (time `0.1975` → `0.4986` seconds,
+10 decoded frames). Ctrl-C stopped Python PID 65791 and native child PID
+65805; process inspection confirmed both exited. After 1.2 seconds down, the
+old player reference was paused and the current element had empty source,
+time 0, `readyState=0`, no buffered ranges and no displayed permit; the page
+showed `offline/unconfirmed` and no old target options.
+
+Starting the same command on the same port created Python PID 65992 and a new
+native child PID 66006. Without a page reload, retry polling observed
+`status=idle`, `approval=none`, `request=null`, no permit and zero media reads;
+the player remained cleared. Submitting a new request and generating its
+educational suggestion still produced no source, no media read and no permit.
+Only a new explicit approve click started playback (time `0.1802` → `0.4842`,
+10 decoded frames, `paused=false`, `readyState=4`); the old element remained
+paused. Process-local request numbers may start at 1 again: the tested reset
+is empty in-memory host state, not durable global request identity.
+The existing 46-check real HTTP/Swift/native media regression also passed;
+its separate ephemeral listener was released after the test.
+
+To reproduce from the independent checkout using the retained fixtures:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_web.py serve \
+  "$SCRATCH/education-media-dfb29-build/education-swift" --port 8767 \
+  --synthetic-media "$SCRATCH/education-media-dfb29-silent.mp4"
+```
+
+Open `http://127.0.0.1:8767/`, submit, suggest and approve. While playing,
+stop with Ctrl-C, leave the service down for more than one poll interval, then
+run the same command again without reloading the page. Check the reset and
+repeat submit/suggest/approve. Ctrl-C in this independent terminal stops only
+the test service and releases its native child and port. The retained preview
+is a managed keep-open terminal, not an unmanaged background process.
+
+This verifies a local macOS Python/Swift **service-process restart** and Orca
+Chromium client recovery, not an iPad reboot, OS reboot, browser restart or
+real-device behavior. Polling is cooperative, not an atomic media revocation
+protocol, and cannot recall bytes already delivered. No installation, new
+media, account, external API, device, proof or cryptanalysis was used.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
