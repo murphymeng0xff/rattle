@@ -146,6 +146,76 @@ for data, expected in [(bytes([7]), 0), (bytes([9]), 1), (bytes([42]), 2),
 PY
 ```
 
+## Synthetic education policy (two runtime inputs)
+
+[`education.rt`](education.rt) extends the runtime export example with
+`uint8_t education(uint8_t app, uint8_t purpose)`. The targeted survey found the
+existing fixed allowlist and one-byte runtime decision examples above; this
+example reuses their pinned export pipeline and C input-shell pattern, adding
+an independent classified-purpose input rather than repeating the allowlist.
+
+App ID **7** is a synthetic stand-in for YouTube, not a real bundle identifier.
+Purpose IDs are supplied by the caller: **0** pending classification, **1**
+educational and **2** non-educational. No classification is performed here.
+
+| App | Purpose | Result / process exit status |
+| --- | --- | --- |
+| 7 | 1 | 0: allow |
+| 7 | 2 | 1: deny |
+| 7 | 0 | 3: pending classification |
+| 7 | 3 through 255 | 4: unsupported purpose |
+| Any other byte | Any byte | 2: preserve existing behavior |
+
+Pending and unsupported are separate symbolic outcomes; neither selects an
+actual product default or causes an action. Preserve likewise reports an
+outcome and does not implement any existing application's behavior.
+[`education_caller.c`](education_caller.c) reads exactly two **raw bytes** and
+EOF; malformed input or a read error returns **5**, distinct from all policy
+outcomes. A trailing newline is an extra byte; ASCII `71` is app 55, purpose 49.
+The shell only validates framing and calls Rattle; all policy decisions are in
+Rattle.
+
+From the repository root, using the already built `ANTT` and an authorized
+scratch root `SCRATCH` (the final output directory must not exist):
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_test.py \
+  "$ANTT" "$SCRATCH/education-results"
+```
+
+This invokes only `test.py --emit-education`, then links once and runs 16 cases
+against that same arm64 Mach-O. It records `matrix.json` with the binary SHA-256,
+inputs, expected/actual status and captured output, plus the emitter/link/format/
+symbol/disassembly evidence. It checks the lid before each step and requires
+`AppleClamshellState = No`. The old default regression and proof checking are
+not invoked. The existing source prerequisites and pinned Apple commit still
+apply; there is no installation or network fetch in generation.
+
+### Observed validation, 2026-12-26
+
+Work began at baseline `1d736f2faa6fa690e83596e73d1b21932ec5325f` with configured
+model `openai/gpt-6.1-sol` and lid state `No`. The sparse working tree omitted
+the skill and guide, but both were read directly from that baseline's Git
+objects (`skills/rattle/SKILL.md` and `rattle/docs/GUIDE.md`).
+
+Two independent fresh-output runs reproduced the same binary SHA-256 and
+matrix results. Generation, linking, format, symbol and disassembly checks all exited 0.
+All 16 matrix cases passed without stdout or stderr: the five YouTube cases
+returned `0, 1, 3, 4, 4`; four other-app cases returned `2`; minimum/maximum
+app IDs and ASCII input returned `2`; empty, one-byte, extra-byte and newline
+inputs returned `5`. The tested Mach-O SHA-256 was
+`e08f9b713a650c0df4f6f87d5814f5d475c24ecdc16304ae9179a3d5771c4024`.
+Disassembly showed `_main` passing bytes in `w0`/`w1` and calling `_education`,
+which compares app 7 and purposes 1, 2 and 0 at runtime. This was not a
+compile-time evaluation of fixed input examples.
+
+Boundaries: these are representative cases, not exhaustive verification of
+all byte pairs or a compiler/ABI correctness proof. The read-error branch is
+present but not fault-injected in the matrix. Input requires EOF and may block
+if a caller leaves stdin open (each matrix process has a five-second timeout).
+No real app data, model calls, device controls or production integrations are
+used; no product default for pending classification is selected.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

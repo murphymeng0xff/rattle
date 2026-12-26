@@ -325,7 +325,7 @@ def main():
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
-    for name in ('stdout', 'allowlist', 'decision'):
+    for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args()
@@ -374,7 +374,7 @@ def main():
                       'rattle/compiler/backend/refinement/behavior'])
         if args.example:
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(),
-                                      exports=case == 'decision')
+                                      exports=case in ('decision', 'education'))
             (directory / 'generated.s').write_bytes(assembly.encode())
             return
         front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
