@@ -674,6 +674,8 @@ def main():
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
     examples.add_argument('--emit-replay', dest='example', action='store_const', const='replay',
                           help='emit the education policy and replay token matcher together')
+    examples.add_argument('--emit-approval', dest='example', action='store_const', const='approval',
+                          help='emit education, replay matching and the synthetic approval gate')
     examples.add_argument('--check-replay-mir', action='store_true', help='check the replay matcher on the lowered MIR')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
@@ -704,10 +706,13 @@ def main():
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
     )
-    if args.example == 'replay':
+    if args.example in ('replay', 'approval'):
+        names = ('education.rt', 'replay.rt')
+        if args.example == 'approval':
+            names += ('approval.rt',)
         program = '\n'.join(Path(__file__).with_name(name).read_text()
-                            for name in ('education.rt', 'replay.rt'))
-        cases = [('replay', program, None)]
+                            for name in names)
+        cases = [(args.example, program, None)]
     elif args.example:
         cases = [(args.example, Path(__file__).with_name(args.example + '.rt').read_text(), None)]
     if args.check_education_modules:
@@ -748,7 +753,7 @@ def main():
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
                                       check_replay=args.check_replay_mir,
-                                      exports=case in ('decision', 'education', 'education_index', 'replay'))
+                                      exports=case in ('decision', 'education', 'education_index', 'replay', 'approval'))
             if args.check_replay_mir:
                 run(directory, 'ReplayMir', [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',

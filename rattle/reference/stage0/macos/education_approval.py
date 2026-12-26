@@ -1,4 +1,5 @@
-"""Compare synthetic teacher approval using Swift and native Rattle token matching."""
+"""Compare synthetic teacher approval using Swift and native Rattle gates."""
+import argparse
 from pathlib import Path
 import sys
 
@@ -9,20 +10,32 @@ import test as pipeline
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        raise SystemExit('usage: education_approval.py VALIDATED_DUAL_ASSEMBLY NEW_OUTPUT_DIRECTORY')
-    assembly, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('assembly', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--native-permit', action='store_true',
+                        help='require --emit-approval assembly and run the Rattle permit gate')
+    args = parser.parse_args()
+    assembly, output = args.assembly.resolve(), args.output.resolve()
     pipeline.check_lid()
     output.mkdir()  # Preserve all previous evidence.
     for native in (False, True):
         flags = ('-parse-as-library', '-DAPPROVAL_DEMO', '-DCONCURRENT_REPLAY')
         if native:
             flags += ('-DNATIVE_REPLAY', '-Xcc', '-DNATIVE_REPLAY')
+        exports = ('replay_matches',) if native else ()
+        if native and args.native_permit:
+            flags += ('-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL')
+            exports += ('approval_permit',)
         run_host(assembly, output / ('native' if native else 'swift'),
                  'education_approval.swift', 'synthetic approval checks=26 passed',
                  extra_sources=('education_cli.swift', 'education_replay.swift'),
                  swift_flags=flags, host_args=('--synthetic-demo',),
-                 extra_exports=('replay_matches',) if native else ())
+                 extra_exports=exports)
+    if args.native_permit:
+        text = pipeline.run(output / 'native', 'gate-results',
+                            ['/usr/bin/arch', '-arm64', './education-swift', '--gate-checks'])
+        pipeline.require(text == 'native approval gate checks=771 passed', text)
     # Exact output comparison includes every gate check and JSON snapshot.
     import json
     results = [json.loads((output / mode / 'summary.json').read_text())['results']

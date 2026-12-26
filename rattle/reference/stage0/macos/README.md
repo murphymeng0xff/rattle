@@ -1195,6 +1195,91 @@ it performed no model/API calls, installs, real-data/device/video operations,
 compiler rebuild, proof run, or cryptanalysis. Local build products and existing
 untracked workspace evidence are retained.
 
+### Native Rattle permit gate (follow-up)
+
+Baseline: `3046fd12f9af6850270a77e9ec1ed210422a88b8`.
+[approval.rt](approval.rt) adds the minimal pure export
+`approval_permit(approved, current_match, policy_allowed) -> u8`. Each input is
+an established-condition byte: **only 1 means true**, 0 means absent/false,
+and 2–255 mean unknown. The result is 1 only for `(1, 1, 1)` and 0 otherwise.
+`policy_allowed` is a normalized condition, **not** the raw `education` result:
+the host sends 1 only for a completed native policy result of 0. In particular,
+raw policy deny 1 never becomes a true allowed condition.
+
+`test.py --emit-approval` concatenates the existing `education.rt`, `replay.rt`
+and new `approval.rt`, then uses the existing pinned Stage 0 `lower_exports`
+path. There is no backend extension. `--native-permit` selects the Rattle permit
+gate in the native approval host while the Swift control keeps the baseline
+Swift predicate. All three functions use the existing C/Swift arm64 bridge.
+
+Reproduce with the already-built local AnTT executable and existing Apple tools:
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/approval-emit" --emit-approval
+/usr/bin/python3 -I -B "$src/education_approval.py" --native-permit \
+  "$SCRATCH/approval-emit/approval/generated.s" "$SCRATCH/approval-host"
+"$SCRATCH/approval-host/native/education-swift" --synthetic-demo
+"$SCRATCH/approval-host/native/education-swift" --gate-checks
+```
+
+The new export is only the final conjunction. Its host assumptions are explicit:
+
+* `trustedFixtureTeacher` still admits only a current request and its first
+  fixture decision; video text is matched in the host alongside native
+  full-width session/request matching. No caller assertion establishes identity.
+* Host state remains serial, privately mutated through the existing replay and
+  approval methods. `play` and `retry` still clear teacher decisions, and stale,
+  wrong-video and duplicate/conflicting teacher events remain rejected.
+* Only the fixture's `.approve` maps to `approved = 1`; absence and `.reject`
+  map to 0. Only `Request.matches` maps to `current_match = 1`.
+* The host maps completed native allow to `policy_allowed = 1`; incomplete,
+  missing, deny, preserve and unsupported states map to 0. Absent playback sends
+  three absent conditions and returns no permit. The existing purpose policy
+  itself is unchanged and cannot be overridden by approval.
+
+The pure function cannot authenticate a teacher, validate string identity,
+establish classification truth, manage state or prevent a dishonest host from
+asserting false input flags. Those remain trusted host/fixture assumptions.
+The permit remains an inert synthetic test value; no real playback or
+production authentication has been added.
+
+Actual validation on 2026-12-26 used configured model `openai/gpt-6.1-sol` and
+initial measured AppleClamshellState `No`. The working-tree skill was absent,
+but `git cat-file -e HEAD:skills/rattle/SKILL.md` found it in the fixed baseline;
+the skill and language guide were read through `git show` before editing Rattle.
+The existing AnTT executable was
+`$SCRATCH/antt-20261221.aznwb5/antt/target/aarch64-apple-darwin/debug/antt`.
+Only `antt nf` evaluation/compilation was run, with no proof/check command.
+
+Retained evidence under the authorized `$SCRATCH` directory defined above:
+
+* `approval-native-4dfb-emit`: successful Stage 0 export, source snapshot and
+  compiler logs. Assembly SHA-256
+  `5672642fe32209e689936e12de209e2cb4211010206c28b742e3b724b745b518`.
+* `approval-native-4dfb-host`: original 26 assertions and six snapshots passed
+  on each host, with identical outputs recorded in `comparison.json`.
+  `native/gate-results.out` records 771 additional passing checks: all eight
+  boolean triples, each unknown byte 2–255 in each position with the other two
+  conditions true (762 cases), and absent host playback (one case).
+* `approval-native-4dfb-host/native`: arm64 Mach-O, definitions and direct
+  `bl` calls to `_education`, `_replay_matches` and `_approval_permit` verified;
+  executable SHA-256
+  `bb4ead94389fd721a67c2501006f57ca16005feec66182912abf0d64d3869c22`.
+* `approval-native-4dfb-replay`: all 23 existing native-match replay checks
+  passed with the newly emitted assembly, including stale tokens, bit 63,
+  repeated results, pending, policy deny, preserve and unsupported inputs.
+
+Direct local entry:
+
+```sh
+/var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/approval-native-4dfb-host/native/education-swift --synthetic-demo
+```
+
+Compilation succeeded without a new limitation. No proof, backend expansion,
+component installation, real device/video/data, model/API call or cryptanalysis
+was involved; existing untracked workspace evidence and local outputs remain.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)

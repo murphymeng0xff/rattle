@@ -39,16 +39,53 @@ struct ApprovalDemo {
     }
 
     func simulatedPermit(for request: Request) -> SimulatedPlaybackPermit? {
+        #if NATIVE_APPROVAL
+        // Absent playback maps to three absent conditions, never an allow code.
+        let matches: UInt8 = replay.current?.request.matches(request) == true ? 1 : 0
+        let allowed: UInt8 = replay.current?.completed == true && replay.current?.result == 0 ? 1 : 0
+        let approved: UInt8 = teacherDecision == .approve ? 1 : 0
+        guard approval_permit(approved, matches, allowed) == 1,
+              let current = replay.current else { return nil }
+        #else
         guard let current = replay.current, current.request.matches(request),
               current.completed, current.result == 0,
               teacherDecision == .approve else { return nil }
+        #endif
         return SimulatedPlaybackPermit(request: current.request)
     }
 }
 
 @main struct EducationApprovalCLI {
     static func main() throws {
-        guard Array(CommandLine.arguments.dropFirst()) == ["--synthetic-demo"] else {
+        let args = Array(CommandLine.arguments.dropFirst())
+        #if NATIVE_APPROVAL
+        if args == ["--gate-checks"] {
+            var checks = 0
+            // All boolean combinations, then every noncanonical byte in each
+            // input with both other gates established (the strongest challenge).
+            for approved: UInt8 in [0, 1] {
+                for matches: UInt8 in [0, 1] {
+                    for allowed: UInt8 in [0, 1] {
+                        let expected: UInt8 = approved == 1 && matches == 1 && allowed == 1 ? 1 : 0
+                        precondition(approval_permit(approved, matches, allowed) == expected)
+                        checks += 1
+                    }
+                }
+            }
+            for unknown in UInt8(2)...UInt8.max {
+                precondition(approval_permit(unknown, 1, 1) == 0)
+                precondition(approval_permit(1, unknown, 1) == 0)
+                precondition(approval_permit(1, 1, unknown) == 0)
+                checks += 3
+            }
+            let absent = ApprovalDemo()
+            precondition(absent.simulatedPermit(for: Request(session: 0, number: 0, video: "synthetic-absent")) == nil)
+            checks += 1
+            print("native approval gate checks=\(checks) passed")
+            return
+        }
+        #endif
+        guard args == ["--synthetic-demo"] else {
             print("usage: education-swift --synthetic-demo (trusted fixtures; no real playback or production authentication)")
             exit(2)
         }

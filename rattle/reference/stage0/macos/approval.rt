@@ -1,0 +1,12 @@
+// Pure synthetic permit gate. Every input uses 1 = explicitly established;
+// 0 = absent/false, and every other byte is unknown and non-permitting.
+// The host validates teacher events, current video/request, and converts only
+// a completed native education result of 0 into policy_allowed = 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn approval_permit(approved: u8, current_match: u8, policy_allowed: u8) -> u8 {
+    if approved == 1 {
+        if current_match == 1 {
+            if policy_allowed == 1 { 1 } else { 0 }
+        } else { 0 }
+    } else { 0 }
+}
