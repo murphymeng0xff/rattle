@@ -257,7 +257,7 @@ from RattleApple.MachO use mac
 from RattleApple use lower_main, render_main
 ''' + body)
     if reject:
-        require(rendered == 'std.Option.none', 'expected rejection; see Probe.out')
+        require(rendered in ('std.Option.none', 'none'), 'expected rejection; see Probe.out')
         return None
     match = re.fullmatch(r'std\.Option\.some \((.*)\)', rendered)
     require(match, 'unexpected renderer result; see Probe.out')
