@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from education_swift import run_host
 import test as pipeline
+import preflight
 
 
 def build(assembly, output, grade_gate=False):
@@ -22,6 +23,26 @@ def build(assembly, output, grade_gate=False):
                            '-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL') + grade_flags,
              host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit') +
                            (('approval_grade_permit',) if grade_gate else ()))
+
+
+def start_grade(antt, output):
+    report = preflight.inspect(antt.absolute(), output.absolute())
+    if report['failures']:
+        raise RuntimeError('\n'.join(f"{item['check']}: {item['detail']}" for item in report['failures']))
+    output.mkdir(mode=0o700)
+    output = output.resolve()
+    (output / 'preflight.json').write_text(json.dumps(report, indent=2) + '\n')
+    source = Path(__file__).resolve().parent
+    subprocess.run([sys.executable, '-I', '-B', str(source / 'test.py'), str(antt.resolve()),
+                    str(output / 'emit'), '--emit-approval-grade'], check=True)
+    web = output / 'web'
+    build(output / 'emit/approval_grade/generated.s', web, grade_gate=True)
+    pipeline.run(web, 'video-link', ['/usr/bin/xcrun', 'swiftc', '-parse-as-library',
+                 '-module-cache-path', str(web / 'video-cache'), str(source / 'education_synthetic_video.swift'),
+                 '-o', 'synthetic-video'], timeout=90)
+    media = web / 'silent.mp4'
+    pipeline.run(web, 'video-generate', ['./synthetic-video', str(media)], timeout=60)
+    serve(web / 'education-swift', 0, media)
 
 
 def serve(host, port, synthetic_media=None, queue_store=None):
@@ -121,6 +142,9 @@ def serve(host, port, synthetic_media=None, queue_store=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
+    starter = commands.add_parser('start-grade', help='preflight, build and serve the synthetic grade demo on a free loopback port')
+    starter.add_argument('antt', type=Path, help='existing local arm64 AnTT executable')
+    starter.add_argument('output', type=Path, help='new scratch directory outside the checkout')
     builder = commands.add_parser('build')
     builder.add_argument('assembly', type=Path)
     builder.add_argument('output', type=Path)
@@ -133,7 +157,12 @@ if __name__ == '__main__':
     runner.add_argument('--queue-store', type=Path,
                         help='explicit local opt-in: store only ordered synthetic titles/descriptions')
     args = parser.parse_args()
-    if args.command == 'build':
+    if args.command == 'start-grade':
+        try:
+            start_grade(args.antt, args.output)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            sys.exit(f'start-grade failed: {error}')
+    elif args.command == 'build':
         build(args.assembly, args.output, args.grade_gate)
     else:
         serve(args.host, args.port, args.synthetic_media, args.queue_store)

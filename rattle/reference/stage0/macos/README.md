@@ -102,6 +102,23 @@ elapsed time) and `.exit` files. Keep this directory local: logs contain paths.
 AnTT runs one job at a time with 4 GiB limits and 180 seconds per evaluation.
 The driver stops if the lid state is closed or unknown.
 
+### Start the synthetic grade demo
+
+From the checkout root on arm64 macOS, set `ANTT` to an existing local AnTT
+executable and `SCRATCH` to an existing writable directory outside the checkout.
+Choose a **new** output name each time:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/education_web.py start-grade "$ANTT" "$SCRATCH/grade-demo-1"
+```
+
+This runs the offline preflight below, then executes AnTT to emit the four-condition
+assembly, links and checks the Swift web host, and creates a silent synthetic clip.
+Open the printed `http://127.0.0.1:<port>` with `/#student` and `/#teacher` in two
+tabs. Submit the algebra sample, record educational purpose and suitable grade,
+then approve. Ctrl-C stops the server and host. The output retains `preflight.json`,
+`emit/` and `web/` (including build logs and `summary.json`) for inspection.
+
 ### Explicit offline preflight
 
 From the repository root, with an **existing** native AnTT executable and a
