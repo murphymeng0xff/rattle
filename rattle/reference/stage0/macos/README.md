@@ -102,6 +102,76 @@ elapsed time) and `.exit` files. Keep this directory local: logs contain paths.
 AnTT runs one job at a time with 4 GiB limits and 180 seconds per evaluation.
 The driver stops if the lid state is closed or unknown.
 
+### Explicit offline preflight
+
+From the repository root, with an **existing** native AnTT executable and a
+new build-output path under an authorized scratch parent:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/preflight.py \
+  "$ANTT" "$SCRATCH/new-stage0-results"
+```
+
+This optional command prints JSON to stdout and exits 0 when the checked
+prerequisites pass, or 1 with named `failures`. It creates no output directory,
+cache, ledger or report file. Redirect stdout only to an authorized local path
+if evidence is wanted; reports include machine-local paths. `verified` and
+`unverified` are separate, and `ready_for_attempt` means only that the listed
+checks passed, not that compilation or a proof succeeded.
+
+The check reuses `test.py`'s `BASE`, `APPLE`, repository root, `check_lid` and
+assertions, plus the existing Swift driver's SHA-256 helper. It recognizes a
+Git worktree through `git rev-parse`, including a `.git` **file**. Both complete
+snapshots are archived to `/dev/null` with `--no-lazy-fetch` and
+`--no-replace-objects` (also set in Git's environment); nothing is fetched or
+extracted. This is stronger than checking commit existence in a partial clone.
+
+It checks the explicit AnTT path's existence, executable permission, native
+arm64 Mach-O format and hash **without executing AnTT**. It checks Python 3.9+,
+the native arm64 host, and installed Apple clang/Swift versions directly in
+the selected developer directory. Required system tool paths are checked
+without invoking compiler wrappers or `xcrun`. No rustup, Cargo, Bazel,
+package manager, community script, install or build command is invoked.
+
+The declared local-input scope is the default Stage 0 generator and the
+`education_swift.py` bridge: `test.py`, `storage.patch`, `education_swift.py`,
+`education_swift.swift` and `education.h`. Missing files, dangling symlinks and
+carriage returns are checked only in these required text inputs; binary/tool
+paths are also checked for missing or dangling inputs. The line-ending check
+reads **all bytes of these five files**, not a repository-wide scan or an
+assertion about every `.antt` file. Snapshot archives preserve symlinks without
+resolving their targets; AnTT mount resolution remains unverified.
+
+The requested output must not exist (including a dangling symlink), its parent
+must already exist with write/search permissions, and it must be outside the
+checkout. No write probe is made, so successful future creation, disk capacity
+and races remain unverified. AnTT source provenance and CLI compatibility,
+retained assembly validity, compilation, linking, execution and proof results
+are also explicitly unverified. Other build modes may need additional inputs.
+
+Focused acceptance uses a real `.git`-file worktree and a fresh evidence path:
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/preflight_test.py \
+  "$ANTT" "$SCRATCH/new-preflight-evidence"
+```
+
+The acceptance driver alone creates its evidence directory and fixtures. It
+runs four actual subprocess cases: normal prerequisites, missing AnTT, dangling
+AnTT link and occupied output. It requires explicit failure diagnostics,
+preserves an occupied-output sentinel, and verifies that preflight never
+creates the proposed build directory. No AnTT program or compiler build runs.
+
+Actual acceptance on 2026-12-27 used an independent authorized scratch worktree
+at baseline `87f7383957664a65ee37aa2c44b631a7a4a5d300`, configured model
+`openai/gpt-6.1-sol`, and measured `AppleClamshellState = No`. All four cases
+passed with the existing arm64 AnTT (SHA-256
+`b7a73b94d5dd96b2aef021092d3eb9855abfb1c9b5c7dd6464d2ac56ea910be6`),
+Apple clang 21.0.0, Swift 6.4, Apple Git 2.54.0 and Python 3.9.6. Both complete
+offline archives passed. Build output stayed absent and the occupied-output
+fixture stayed unchanged. Machine-local JSON, stderr and exit-status evidence
+remain in authorized scratch, with no generated evidence committed.
+
 ## Fixed stdout example
 
 [`stdout.rt`](stdout.rt) calls `core::darwin::write` once on fd 1. A full write
