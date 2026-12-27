@@ -19,6 +19,7 @@ if __name__ == '__main__':
     assembly, output = args.assembly.resolve(), args.output.resolve()
     pipeline.check_lid()
     output.mkdir()  # Preserve all previous evidence.
+    module_cache = output / 'module-cache' if args.native_permit else None
     for native in (False, True):
         flags = ('-parse-as-library', '-DAPPROVAL_DEMO', '-DCONCURRENT_REPLAY')
         if native:
@@ -31,7 +32,7 @@ if __name__ == '__main__':
                  'education_approval.swift', 'synthetic approval checks=26 passed',
                  extra_sources=('education_cli.swift', 'education_replay.swift'),
                  swift_flags=flags, host_args=('--synthetic-demo',),
-                 extra_exports=exports)
+                 extra_exports=exports, module_cache=module_cache)
     if args.native_permit:
         text = pipeline.run(output / 'native', 'gate-results',
                             ['/usr/bin/arch', '-arm64', './education-swift', '--gate-checks'])

@@ -25,7 +25,8 @@ def sha256(path):
 
 def run_host(assembly, output, host='education_swift.swift',
              expected='same-process cases=6 passed', extra_sources=(), swift_flags=(),
-             static_library=False, host_args=(), extra_exports=(), target_flags=()):
+             static_library=False, host_args=(), extra_exports=(), target_flags=(),
+             module_cache=None):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -63,7 +64,7 @@ def run_host(assembly, output, host='education_swift.swift',
         link_input = 'libeducation.a'
     pipeline.run(output, 'swift-link', ['/usr/bin/xcrun', 'swiftc',
                  *target_flags, *swift_flags,
-                 '-module-cache-path', str(output / 'module-cache'),
+                 '-module-cache-path', str(module_cache or output / 'module-cache'),
                  '-import-objc-header', str(source / 'education.h'),
                  str(source / host), *(str(source / name) for name in extra_sources),
                  link_input,
