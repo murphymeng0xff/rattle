@@ -62,7 +62,18 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def check_lid():
+stop_requested = False
+
+
+def request_stop(signum, frame):
+    # Never unwind Popen, wait or stage logging from a signal handler.
+    global stop_requested
+    stop_requested = True
+
+
+def check_lid(*, drain=False):
+    if stop_requested and not drain:
+        raise SystemExit(128 + signal.SIGTERM)
     info = sp.check_output(['/usr/sbin/ioreg', '-r', '-k', 'AppleClamshellState', '-d', '1'],
                            text=True, timeout=2)
     state = re.findall(r'"AppleClamshellState" = (\S+)', info)
@@ -80,7 +91,7 @@ def watch_exit(queue, pid):
     return True
 
 
-def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
+def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
     check_lid()
     require(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL, 'need default SIGCHLD to retain child PID')
     start = time.monotonic()
@@ -100,7 +111,9 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
                     if queue.control(None, 1, min(remaining, 0.5)):
                         exited = True
                         break
-                    check_lid()
+                    # Drivers like swiftc own jobs in other process groups. Let
+                    # them reap those jobs within the existing stage limits.
+                    check_lid(drain=drain)
                     rss = sp.run(['/bin/ps', '-o', 'rss=', '-p', str(proc.pid)],
                                  capture_output=True, timeout=2).stdout.strip()
                     peak = max(peak, int(rss or 0))
@@ -686,7 +699,7 @@ def check_education(output, *, indexed):
     print(result)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
@@ -709,7 +722,7 @@ def main():
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     mir_template = None
     if args.check_mir:
         args.example = args.check_mir

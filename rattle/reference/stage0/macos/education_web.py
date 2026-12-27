@@ -3,6 +3,7 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import signal
 import subprocess
 import sys
 
@@ -37,13 +38,13 @@ def start_grade(antt, output, target_flags=()):
     output = output.resolve()
     (output / 'preflight.json').write_text(json.dumps(report, indent=2) + '\n')
     source = Path(__file__).resolve().parent
-    subprocess.run([sys.executable, '-I', '-B', str(source / 'test.py'), str(antt.resolve()),
-                    str(output / 'emit'), '--emit-approval-grade'], check=True)
+    # Keep the launcher the direct parent of each managed session leader.
+    pipeline.main([str(antt.resolve()), str(output / 'emit'), '--emit-approval-grade'])
     web = output / 'web'
     build(output / 'emit/approval_grade/generated.s', web, grade_gate=True, target_flags=target_flags)
     pipeline.run(web, 'video-link', ['/usr/bin/xcrun', 'swiftc', *target_flags, '-parse-as-library',
                  '-module-cache-path', str(web / 'module-cache'), str(source / 'education_synthetic_video.swift'),
-                 '-o', 'synthetic-video'], timeout=90)
+                 '-o', 'synthetic-video'], timeout=90, drain=True)
     media = web / 'silent.mp4'
     pipeline.run(web, 'video-generate', ['./synthetic-video', str(media)], timeout=60)
     serve(web / 'education-swift', 0, media)
@@ -70,6 +71,8 @@ def serve(host, port, synthetic_media=None, queue_store=None):
         return output
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 3
+
         def log_message(self, *args):
             pass  # Do not retain request/path logs.
 
@@ -128,7 +131,8 @@ def serve(host, port, synthetic_media=None, queue_store=None):
         server.timeout = 1
         authority = '127.0.0.1:' + str(server.server_port)
         print('http://' + authority + ' (synthetic only; Ctrl-C releases port)', flush=True)
-        server.serve_forever()
+        while not pipeline.stop_requested:
+            server.handle_request()
     except KeyboardInterrupt:
         pass
     finally:
@@ -165,10 +169,15 @@ if __name__ == '__main__':
                         help='explicit local opt-in: store only ordered synthetic titles/descriptions')
     args = parser.parse_args()
     if args.command == 'start-grade':
+        signal.signal(signal.SIGTERM, pipeline.request_stop)
         try:
             start_grade(args.antt, args.output, args.target_flags)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             sys.exit(f'start-grade failed: {error}')
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            if pipeline.stop_requested:
+                signal.raise_signal(signal.SIGTERM)
     elif args.command == 'build':
         build(args.assembly, args.output, args.grade_gate, args.target_flags)
     else:

@@ -68,7 +68,7 @@ def run_host(assembly, output, host='education_swift.swift',
                  '-import-objc-header', str(source / 'education.h'),
                  str(source / host), *(str(source / name) for name in extra_sources),
                  link_input,
-                 '-o', 'education-swift'], timeout=90)
+                 '-o', 'education-swift'], timeout=90, drain=True)
     fmt = pipeline.run(output, 'host-format', ['/usr/bin/file', 'education-swift'])
     pipeline.require('Mach-O 64-bit executable arm64' in fmt, 'wrong host format')
     symbols = pipeline.run(output, 'host-symbols', ['/usr/bin/nm', '-n', 'education-swift'])
