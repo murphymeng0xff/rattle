@@ -1108,6 +1108,59 @@ of `__TEXT,__text`, with exactly those four exports and no undefined symbols.
 Only the platform byte differed (7 simulator, 2 device). This checks object
 generation only; neither object was linked or executed.
 
+### Swift entry for the four-export simulator object
+
+Reuse `GradeFixtureChecks.main()` in `education_grade.swift`. It calls
+`ApprovalDemo.simulatedPermit(for:gradeSuitable:)` with a synthetic educational
+request. After explicit approval, grade `1` permits, missing (`nil`) and
+unsuitable (`0`) deny. After retry, the old request denies even with grade `1`.
+`CONCURRENT_REPLAY` and `APPROVAL_WEB` exclude the other fixture entry points;
+leave `GRADE_WEB` undefined. No web server or CLI classifier is needed.
+
+**Local result at `d5fa7a59d`: iOS Simulator not linked or run.** With
+`/Library/Developer/CommandLineTools` selected, the SDK probe reported
+`SDK "iphonesimulator" cannot be located` and the separate `simctl` probe
+reported `unable to find utility "simctl"`. On macOS arm64, both the existing
+`education_grade.py` control and the three Swift sources below linked against
+the macOS object, called all four exports and passed 1,311 checks. That result
+does not validate the simulator ABI or runtime.
+
+To try the simulator link from the repository root, keep `WORK` set to the
+validated **four-export simulator** directory above (platform 7). Use a fresh
+absolute output path for the executable and module cache. Probe the SDK and
+runtime tool independently: a missing SDK blocks linking; missing `simctl`
+blocks execution.
+
+```sh
+xcode-select -p
+xcrun --sdk iphonesimulator --show-sdk-path
+xcrun --find simctl
+```
+
+```sh
+src=rattle/reference/stage0/macos
+out=$(mktemp -d "${TMPDIR%/}/opencode/grade-sim.XXXXXXXX") &&
+sdk=$(xcrun --sdk iphonesimulator --show-sdk-path) &&
+xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -target arm64-apple-ios14.0-simulator \
+  -parse-as-library -DAPPROVAL_WEB -DCONCURRENT_REPLAY -DNATIVE_REPLAY -DNATIVE_APPROVAL \
+  -Xcc -DNATIVE_REPLAY -Xcc -DNATIVE_APPROVAL -Xcc -DNATIVE_GRADE \
+  -module-cache-path "$out/module-cache" -import-objc-header "$src/education.h" \
+  "$src/education_replay.swift" "$src/education_approval.swift" "$src/education_grade.swift" \
+  "${WORK:?set WORK to the simulator build}/education.o" -o "$out/grade-checks" &&
+otool -hv -l "$out/grade-checks"
+```
+
+Check for ARM64 `EXECUTE` and `LC_BUILD_VERSION` platform 7 (iOS Simulator).
+For this command-line fixture use `spawn` with the UDID of one already booted,
+compatible arm64 iOS simulator from the list, in the same shell:
+
+```sh
+xcrun simctl list devices booted
+xcrun simctl spawn "${SIM_UDID:?set SIM_UDID to the booted simulator UDID}" "$out/grade-checks"
+```
+
+Require exit status zero and `synthetic grade checks=1311 passed` from `spawn`.
+
 ### Observed simulator object validation, 2026-12-26
 
 Actual model `openai/gpt-6.1-sol`; initial and final lid checks reported
