@@ -42,7 +42,7 @@ def start_grade(antt, output, target_flags=()):
     web = output / 'web'
     build(output / 'emit/approval_grade/generated.s', web, grade_gate=True, target_flags=target_flags)
     pipeline.run(web, 'video-link', ['/usr/bin/xcrun', 'swiftc', *target_flags, '-parse-as-library',
-                 '-module-cache-path', str(web / 'video-cache'), str(source / 'education_synthetic_video.swift'),
+                 '-module-cache-path', str(web / 'module-cache'), str(source / 'education_synthetic_video.swift'),
                  '-o', 'synthetic-video'], timeout=90)
     media = web / 'silent.mp4'
     pipeline.run(web, 'video-generate', ['./synthetic-video', str(media)], timeout=60)
