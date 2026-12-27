@@ -1072,6 +1072,42 @@ Installing and running it on a compatible device also requires a signed,
 appropriately provisioned app. No linking, signing, device connection or
 execution was performed.
 
+### Four-condition permit objects (simulator and device)
+
+Use the simulator recipe once per target in fresh directories. For the device
+apply its `nf`, clang and platform changes above. For both, use the empty SDK
+root as in the device recipe (keep `-simulator` for the simulator). Keep the
+recipe's `education.s` and `education.o` filenames. Replace the `source =` line
+with the same input order and separators as `test.py --emit-approval-grade`:
+
+```python
+names = ('education.rt', 'replay.rt', 'approval.rt', 'approval_grade.rt')
+source = '\n'.join(Path(p.__file__).with_name(n).read_text() for n in names).encode()
+```
+
+Replace the simulator's single-symbol assertion with these checks for both
+targets (use this block instead of the two device symbol checks in step 4):
+
+```python
+expected = {'_education', '_replay_matches', '_approval_permit', '_approval_grade_permit'}
+assert len(symbols.splitlines()) == len(expected)
+assert set(re.findall(r'^[0-9a-fA-F]+ T (\S+)$', symbols, re.M)) == expected
+assert not p.run(d, 'undef', ['/usr/bin/nm', '-u', 'education.o'])
+```
+
+Replace `code =` to include every export, then keep the section size and byte
+comparisons. The first `.byte` alone covers only `_education`.
+
+```python
+code = bytes(int(b) for row in re.findall(r'^\.byte ([0-9,]+)$', asm, re.M)
+             for b in row.split(','))
+```
+
+At `a6a8e30ef` with Apple clang 21, both arm64 objects matched all 344 bytes
+of `__TEXT,__text`, with exactly those four exports and no undefined symbols.
+Only the platform byte differed (7 simulator, 2 device). This checks object
+generation only; neither object was linked or executed.
+
 ### Observed simulator object validation, 2026-12-26
 
 Actual model `openai/gpt-6.1-sol`; initial and final lid checks reported
