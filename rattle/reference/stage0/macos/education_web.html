@@ -24,6 +24,16 @@ const $=id=>document.getElementById(id);
 let busy=false,role='student',review=null,lastState=null,queueSignature=null,stateSignature=null,pendingEvent=null;
 function stopMedia(){const v=$('video');v.pause();if(v.hasAttribute('src')||v.currentSrc){v.removeAttribute('src');v.load();const clean=v.cloneNode(false);clean.muted=true;v.replaceWith(clean);}$('playback').textContent='未加载媒体；旧播放状态已清除';}
 async function syncMedia(s){let v=$('video');if(role!=='student'||!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
+function denialText(row){
+  const messages={
+    request_mismatch:'学生未选中此项，请核对请求',
+    not_approved:row.approval==='rejected'?'已拒绝，请提交新请求':row.approval==='revoked'?'批准已撤销，请提交新请求':'等待教师明确批准',
+    purpose_not_allowed:row.status==='pending'?'用途待教师确认':'用途不允许播放',
+    grade_unconfirmed:'年级适宜性待教师确认',
+    grade_unsuitable:'不适合当前年级，请另选内容'
+  };
+  return row.denial_reasons.map(code=>messages[code]??'原生许可未通过，请核对请求').join('；');
+}
 function render(s){
   lastState=s;const rows=s.queue??[];
   $('grade-controls').hidden=!s.grade_gate||role!=='teacher';$('suggest').hidden=!!s.grade_gate;
@@ -40,6 +50,7 @@ function render(s){
   $('pending').textContent=`待审批 ${rows.filter(row=>row.approval==='none').length} 项 / 共 ${rows.length} 项`;
   const details=[['请求',shown.request??'无'],['会话',shown.session??'无'],['样例',shown.sample??'无'],['状态',shown.status],['原生策略（0允许 / 1拒绝 / 3待定）',shown.policy_result??'无'],['审批结果',shown.approval],['建议依据',shown.evidence],['原生路径',s.native_path]];
   if(s.grade_gate)details.splice(4,0,['独立用途记录',shown.purpose??'unknown'],['独立年级适宜性记录',shown.grade??'missing']);
+  if(s.grade_gate&&!shown.simulated_permit&&shown.denial_reasons?.length)details.unshift(['暂不能播放',denialText(shown)]);
   const detailSignature=JSON.stringify([role,details,shown.simulated_permit]);
   if(detailSignature!==stateSignature){stateSignature=detailSignature;$('state').replaceChildren();for(const [label,value] of details){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('state').append(dt,dd);}
     $('permit').textContent=shown.simulated_permit?'学生选中项：已生成模拟许可':'查看项：无模拟许可';$('permit').style.color=shown.simulated_permit?'#12633a':'#9c3325';

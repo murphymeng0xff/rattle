@@ -39,6 +39,11 @@ def main():
             result = event('permit', request)
             check(not result['target_permit'])
             check(result['target_denial_reasons'] == list(reasons))
+            for row in result['queue']:
+                if row['request'] == request:
+                    check(row['denial_reasons'] == result['target_denial_reasons'])
+            if result['request'] == request:
+                check(result['denial_reasons'] == result['target_denial_reasons'])
             try:
                 urlopen(url + '/media/' + request, timeout=5)
                 raise AssertionError('unpermitted synthetic media loaded')
@@ -62,6 +67,7 @@ def main():
         check(event('approve', a)['simulated_permit'])
         permitted = event('permit', a)
         check(permitted['target_permit'] and permitted['target_denial_reasons'] == [])
+        check(permitted['denial_reasons'] == permitted['queue'][0]['denial_reasons'] == [])
         blocked('previous-run-request', 'request_mismatch')
         check(event('grade-suitable', a)['simulated_permit'])  # Same value is not a changed assessment.
         with urlopen(url + '/media/' + a, timeout=5) as response:

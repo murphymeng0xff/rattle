@@ -55,7 +55,8 @@ struct ApprovalQueue {
     #if NATIVE_GRADE
     // Explain a denied permit only. Never attribute the selected row's
     // approval or assessment to a stale or unselected target.
-    func denialReasons(_ key: String) -> [String] {
+    func denialReasons(_ key: String, permitted: Bool) -> [String] {
+        if permitted { return [] }
         guard selected == key, let entry = entries[key], let current = entry.demo.replay.current else {
             return ["request_mismatch"]
         }
@@ -144,11 +145,13 @@ struct ApprovalQueue {
 
     func snapshot(_ key: String) -> [String: Any] {
         let entry = entries[key]!, current = entry.demo.replay.current!
+        let permitted = permit(key)
         var state: [String: Any] = ["request": key, "number": String(entry.request.number), "session": String(entry.request.session),
                 "sample": entry.video.title, "status": current.completed ? "classified" : "pending",
                 "policy_result": Int(current.result), "approval": entry.decision,
-                "evidence": entry.evidence, "simulated_permit": permit(key), "selected": selected == key]
+                "evidence": entry.evidence, "simulated_permit": permitted, "selected": selected == key]
         #if NATIVE_GRADE
+        state["denial_reasons"] = denialReasons(key, permitted: permitted)
         state["purpose"] = entry.purpose
         state["grade"] = entry.grade.map { $0 == 1 ? "suitable" : ($0 == 0 ? "unsuitable" : "unknown") } ?? "missing"
         #endif
@@ -231,7 +234,7 @@ struct ApprovalQueue {
                 #if NATIVE_GRADE
                 output["grade_gate"] = true
                 if action == "permit" {
-                    output["target_denial_reasons"] = accepted ? [] : queue.denialReasons(target)
+                    output["target_denial_reasons"] = queue.denialReasons(target, permitted: accepted)
                 }
                 output["native_path"] = "education → replay_matches → approval_permit → approval_grade_permit"
                 if let reassessed { output["reassessed_request"] = reassessed }
