@@ -116,6 +116,8 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     remaining = timeout - (now - start)
                     if not remaining > 0:
                         decided = now
+                        if drain:
+                            events.append((decided, 'Swift link timed out; cross-group cleanup unconfirmed'))
                         raise RuntimeError(tag + ' timed out')
                     if queue.control(None, 1, min(remaining, 0.5)):
                         exited = True

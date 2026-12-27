@@ -43,6 +43,24 @@ class RunTest(unittest.TestCase):
             self.job('sleep 3 & echo $!; wait', timeout=0.8)
         self.check_cleanup(-9)
         self.assertIn('stage outcome: job timed out', self.log())
+        self.assertNotIn('unconfirmed', self.log())
+
+    def test_swift_link_timeout(self):
+        for tag in ('swift-link', 'video-link'):
+            with self.subTest(tag=tag):
+                with self.assertRaisesRegex(RuntimeError, tag + ' timed out'):
+                    pipeline.run(self.root, tag, ['/bin/sleep', '3'], timeout=0.8, drain=True)
+                self.assertEqual((self.root / (tag + '.exit')).read_text(), '-9\n')
+                log = (self.root / (tag + '.log')).read_text()
+                warning = 'Swift link timed out; cross-group cleanup unconfirmed'
+                self.assertLess(log.index('timeout deadline reached'), log.index(warning))
+                self.assertLess(log.index(warning), log.index('stage outcome: ' + tag + ' timed out'))
+                self.assertNotIn('SIGTERM', log)
+                self.assertNotIn('SIGINT', log)
+
+    def test_swift_link_success(self):
+        self.assertEqual(self.job('sleep 0.6; echo done', timeout=1.5, drain=True), 'done')
+        self.assertNotIn('unconfirmed', self.log())
 
     def mock_rss(self, kib):
         run = sp.run
@@ -112,6 +130,7 @@ class RunTest(unittest.TestCase):
         log = self.log()
         self.assertEqual(log.count('sent SIGINT'), 1)
         self.assertIn('Swift driver wait timed out; cross-group cleanup unconfirmed', log)
+        self.assertNotIn('Swift link timed out', log)
         self.assertIn('stage outcome: external stop (SIGTERM)', log)
 
     def test_stop_with_successful_drain(self):
