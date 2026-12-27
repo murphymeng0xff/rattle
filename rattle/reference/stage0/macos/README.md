@@ -1184,6 +1184,42 @@ of `__TEXT,__text`, with exactly those four exports and no undefined symbols.
 Only the platform byte differed (7 simulator, 2 device). This checks object
 generation only; neither object was linked or executed.
 
+### Static archives for the four-export iOS objects
+
+Set `DEVICE_OBJ` and `SIMULATOR_OBJ` to the absolute paths of the two validated
+`education.o` files above (named `grade.o` in the local check). Keep the
+platforms separate: both use arm64. Apple `libtool -static -D` creates a
+deterministic archive for each input. Run in a fresh output directory:
+
+```sh
+(
+  set -eu
+  archive() {
+    obj=$1
+    lib=libgrade-$2.a
+    /usr/bin/libtool -static -D -o "$lib" "$obj"
+    /usr/bin/libtool -static -D -o "repeat-$lib" "$obj"
+    cmp "$lib" "repeat-$lib"
+    ar -t "$lib"
+    ar -p "$lib" "${obj##*/}" | cmp "$obj" -
+    nm -g "$lib"
+    otool -hv -l "$lib"
+  }
+  archive "${DEVICE_OBJ:?}" device
+  archive "${SIMULATOR_OBJ:?}" simulator
+)
+```
+
+Both `cmp` checks passed for each platform: the repeated archive was identical
+and the archived object matched its input. Expect one object member besides
+the `__.SYMDEF SORTED` index. Require exactly the four `T` symbols listed above
+and no undefined symbols in `nm -g`. Check `ARM64` and `OBJECT` in the Mach
+header, then `LC_BUILD_VERSION` with `minos 14.0` and platform `IOS` (2) for
+the device or `IOSSIMULATOR` (7) for the simulator.
+
+Creating an XCFramework with `xcodebuild -create-xcframework` still requires
+full Xcode. Linking and execution remain unverified on both iOS targets.
+
 ### Swift entry for the four-export simulator object
 
 Reuse `GradeFixtureChecks.main()` in `education_grade.swift`. It calls
