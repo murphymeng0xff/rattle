@@ -1,14 +1,22 @@
 """Link a Swift host to previously validated education export assembly."""
 
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test as pipeline
+
+
+def deployment_target(version):
+    if not re.fullmatch(r'[1-9][0-9]\.(0|[1-9][0-9]?)', version) or version.startswith('10.'):
+        raise argparse.ArgumentTypeError('expected macOS MAJOR.MINOR (11.0 or later, e.g. 13.0)')
+    return version
 
 
 def sha256(path):

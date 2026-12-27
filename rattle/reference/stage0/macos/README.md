@@ -685,7 +685,7 @@ Each output directory must be new. The script uses the installed `xcrun swift
 build`, only a local path dependency, explicit scratch/cache directories,
 `--arch arm64`, and `--disable-sandbox`. It obtains the executable directory via
 `--show-bin-path` instead of assuming a particular SwiftPM build-system layout.
-Manifests use tools version 6.0 and `.macOS("26.0")`; the `.v26` constant requires
+Manifests use tools version 6.0 and default to `.macOS("26.0")`; the `.v26` constant requires
 PackageDescription 6.2 and is unavailable to a 6.0 manifest even with Swift 6.4.
 No dependency embeds unsafe build flags. The driver checks lid state around
 commands, arm64 archive/host formats, the imported module and supplied search
@@ -754,8 +754,26 @@ results. The additional checks exercise approval, unknown grade rejection and
 a replay session differing only in bit 63.
 
 This smoke test is separate from the earlier 1,938-check offline Debug run.
-The input object's `minos 13.0` is build metadata; the package still targets
-macOS 26.0. Local execution does not establish macOS 13 or cross-host behavior.
+By default the driver builds Debug for macOS 26.0. To target 13.0 with the
+same archive marked `minos 13.0`, use fresh outputs for each configuration:
+
+```sh
+for config in debug release; do
+  /usr/bin/python3 -I -B "$src/education_swiftpm.py" --four-exports \
+    --macos-deployment-target 13.0 --configuration "$config" \
+    "$out/libeducation.a" "$out/package-$config" || exit 1
+done
+```
+
+`--macos-deployment-target MAJOR.MINOR` sets both package manifests. Use
+11.0 or later and at least the highest macOS minimum among the archive's
+objects. The driver rejects lower targets before writing either manifest,
+checks the linked host's Mach-O minimum against the requested version, and
+records both minima and the configuration in `summary.json`.
+
+On ARM64 macOS 26.7.3, both configurations passed the six cases and four-export
+smoke test with `minos 13.0`. The default six-case run retained `minos 26.0`.
+These are deployment markers; macOS 13 execution was not tested.
 
 ## Synthetic playback event replay in Swift
 

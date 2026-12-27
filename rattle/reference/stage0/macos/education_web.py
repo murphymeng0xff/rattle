@@ -3,21 +3,18 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from education_swift import run_host
+from education_swift import deployment_target, run_host
 import test as pipeline
 import preflight
 
 
 def deployment_flags(version):
-    if not re.fullmatch(r'[1-9][0-9]\.(0|[1-9][0-9]?)', version) or version.startswith('10.'):
-        raise argparse.ArgumentTypeError('expected macOS MAJOR.MINOR (11.0 or later, e.g. 13.0)')
-    return ('-target', 'arm64-apple-macosx' + version)
+    return ('-target', 'arm64-apple-macosx' + deployment_target(version))
 
 
 def build(assembly, output, grade_gate=False, target_flags=()):
