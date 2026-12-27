@@ -118,8 +118,9 @@ the original `education_grade.py` fixture still runs its 1311 assertions.
 In the optional teacher view, two labeled native fieldsets independently record
 purpose (`educational`, `noneducational`, `unknown`) and grade suitability
 (`suitable`, `unsuitable`, `unknown`). Missing grade remains distinct in status.
-The first completed purpose record uses existing replay completion rules;
-unknown leaves classification pending. Grade can be revised for its exact queue
+The first completed purpose record in each assessment uses existing replay
+completion rules; unknown leaves classification pending. The explicit optional
+purpose reassessment action below starts a new assessment identity. Grade can be revised for its exact queue
 request, including withdrawing suitability after approval. An actual grade value
 change clears an existing approval and needs a new explicit approval for the
 current assessment; restoring suitability alone cannot restore permission.
@@ -294,3 +295,94 @@ were used; no real identity/content truth, authentication, extra proof, external
 API, installation, device access, cryptanalysis or vulnerability reproduction
 is involved. The current assessment has only the existing normalized grade
 label; no new rationale/version editing UI is introduced.
+
+## Explicit optional teacher purpose reassessment
+
+Baseline: personal fork `4df39008acb69bee660eac77704932ffe97ed7dc`.
+On 2026-12-27 configured model `openai/gpt-6.1-sol` and initial measured
+`AppleClamshellState=No` were recorded before work in the independent authorized
+scratch worktree `purpose-reassess-ab48`. The existing dual views and
+`ApprovalDemo.retry()` / `Replay.retry()` were reviewed and reused, including
+their existing approval clearing, request-number advancement and pending native
+policy behavior. The preceding lack of a web purpose-retry entry point is now
+addressed only in `--grade-gate` builds.
+
+The native teacher button **重新评估用途（清除旧批准）** sends the explicit
+`reassess-purpose` fixture action. For a nonterminal row, the host:
+
+1. Calls existing `ApprovalDemo.retry()`, which delegates to `Replay.retry()`:
+   same content/session, fresh request number, cleared private approval and
+   completed result, native policy reset to pending 3.
+2. Replaces that row's external evaluation ID with a key containing the new
+   session/request identity; the previous key is removed, so its events and
+   media URL no longer address a current evaluation.
+3. Resets purpose to unknown, grade to missing, evidence and approval to none.
+   The independent grade must be confirmed for this new assessment too.
+4. Keeps the row in its original queue position and preserves all other rows.
+   If the student selected it, selection follows the new pending identity and
+   old media stops/clears on the next existing state poll. Reassessing an
+   unselected row does not change student selection. The teacher view follows
+   the returned new ID rather than silently choosing another pending row.
+
+Rejected or revoked rows cannot be reassessed: those final decisions still
+require a new submission. Within one assessment the first completed purpose
+still wins; changing a completed purpose requires this explicit action. Merely
+reassessing, recording educational purpose, recording suitable grade, or using
+an old approval is insufficient. Only current native four-condition success
+after a new explicit fixture approval loads media. An early approval while
+pending cannot permit playback, and confirming a newly changed grade clears
+that approval as in the preceding grade-change fix.
+
+No new Rattle export or backend is needed. The action and host method compile
+only with `NATIVE_GRADE`; the existing grade-only section contains the native
+button and guidance, with the same native accessible control patterns and
+keyboard operation. Default three-condition behavior stays unchanged. Stored
+contents remain the same ordered title/description pairs; assessment identities
+and decisions are still not persisted.
+
+### Actual acceptance and reproduction
+
+* The extended `education_grade_web_test.py` passed **98 HTTP checks** using
+  the real serial Swift/native host and original silent MP4. New checks cover
+  selected/unselected retries, fresh identity with the existing session,
+  invalidation of old events/media, pending purpose/grade/approval reset,
+  preservation of row order/other states, explicit new approval, repeated
+  reassessment and final rejected/revoked decisions. Listener released.
+* Orca browser automation passed **25 observations** on new port 8774 in a new
+  isolated profile. It used normal teacher buttons and keyboard focus+Enter on
+  reassessment, checked that the student had no reassessment control, observed
+  old playback stopping and src clearing, and verified a new noneducational
+  purpose could not be overridden by approval. After another explicit retry,
+  current educational purpose plus suitable grade still did not play until a
+  new approval; decoded playback then advanced from **1.3880 to 2.1213 seconds**.
+  Teacher review followed the replacement ID and other row state was unchanged.
+* The ordinary build passed its existing **67 HTTP checks** as the shared
+  page/host default-path regression. No extra proof or unrelated suite was run.
+* Existing build checks verified real arm64 objects/executables, linked
+  definitions and direct `bl` calls for all four exports, followed by
+  `arch -arm64` execution. Assembly hash remains
+  `4e1c6e36b3e7dee2e5aaf9876e4d59bf1c4abb7c69c4da94b13be3b7f781e5bb`;
+  optional host SHA-256 is
+  `eb28e9e5ffca34e7e3add67ebd397448ef2146e353fc44acb0f9a1542f482888`.
+
+```sh
+src=rattle/reference/stage0/macos
+ASM="$SCRATCH/grade-mir-83e9-emit/approval_grade/generated.s"
+/usr/bin/python3 -I -B "$src/education_web.py" build "$ASM" "$SCRATCH/purpose-reassess-new" --grade-gate
+/usr/bin/python3 -I -B "$src/education_grade_web_test.py" "$SCRATCH/purpose-reassess-new/education-swift" "$SCRATCH/grade-web-0ef4-build/silent.mp4"
+```
+
+Use fresh output under the existing authorized scratch parent. Native build
+artifacts stay in `purpose-reassess-ab48-build`; raw browser commands, states,
+snapshots and cleanup evidence are its `purpose-browser-evidence.json`, with
+runner `$SCRATCH/purpose-reassess-ab48-browser.py`. Test HTTP PID 23265 and Swift
+child 23272 exited; port 8774, new tabs and isolated profile were cleaned up.
+Original 8765–8771 preview states matched before/after and their servers/tabs
+were untouched. No new preview is retained.
+
+The existing 500 ms polling/buffered-media limitation remains; the test asserts
+stop/clear after state synchronization, not instantaneous revocation of buffered
+bytes. This is a serial synthetic teacher fixture, not authentication or a
+real-purpose/grade assessment. No real account/device/video, installation,
+external API, cryptanalysis, vulnerability reproduction or unrelated proof was
+involved.

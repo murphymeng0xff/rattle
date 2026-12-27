@@ -13,7 +13,7 @@ body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;backgro
 <p id="pending" data-role="teacher"></p>
 <label><span id="target-label">学生选中请求</span><select id="target"></select></label><ul id="queue" aria-label="请求审批状态列表"></ul>
 <div data-role="teacher"><p id="teacher-guidance">先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。</p><button id="suggest" data-action="suggest">生成离线建议</button>
-<div id="grade-controls" hidden><fieldset><legend>教师独立记录用途（首次明确记录生效）</legend><button data-action="purpose-educational">记录教育用途</button><button data-action="purpose-noneducational">记录非教育用途</button><button data-action="purpose-unknown">记录用途未知</button></fieldset><fieldset><legend>教师独立记录当前请求的年级适宜性</legend><button data-action="grade-suitable">记录明确适宜</button><button data-action="grade-unsuitable">记录不适宜</button><button data-action="grade-unknown">记录适宜性未知</button></fieldset><p>以上仅为合成夹具记录，既非真实教师认证，也非来自参考标签的政策；记录适宜性不代表批准。</p></div>
+<div id="grade-controls" hidden><fieldset><legend>教师独立记录用途（本轮首次明确记录生效）</legend><button data-action="purpose-educational">记录教育用途</button><button data-action="purpose-noneducational">记录非教育用途</button><button data-action="purpose-unknown">记录用途未知</button><button data-action="reassess-purpose">重新评估用途（清除旧批准）</button></fieldset><fieldset><legend>教师独立记录当前请求的年级适宜性</legend><button data-action="grade-suitable">记录明确适宜</button><button data-action="grade-unsuitable">记录不适宜</button><button data-action="grade-unknown">记录适宜性未知</button></fieldset><p>以上仅为合成夹具记录，既非真实教师认证，也非来自参考标签的政策；记录适宜性不代表批准。重评生成新评估身份并清空用途、年级与批准；拒绝或撤销项不可重评。</p></div>
 <button data-action="approve">合成教师批准</button><button data-action="reject">合成教师拒绝</button><button data-action="revoke">撤销当前批准</button></div>
 <button data-action="permit" data-role="student">检查播放许可</button></section>
 <section aria-live="polite"><h2 id="detail-title">3 · 当前请求状态</h2><dl id="state"></dl><p id="permit">无模拟许可</p><p id="event"></p></section>
@@ -28,7 +28,7 @@ function render(s){
   lastState=s;const rows=s.queue??[];
   $('grade-controls').hidden=!s.grade_gate||role!=='teacher';$('suggest').hidden=!!s.grade_gate;
   if(s.grade_gate)$('view-status').textContent=role==='student'?'学生视图：只读用途、年级和审批状态；选中项须通过四条件原生许可才播放。':'教师视图：分别记录合成用途和年级适宜性，再明确批准或拒绝；此视图不播放媒体。';
-  $('teacher-guidance').textContent=s.grade_gate?'分别记录用途与年级适宜性，再明确批准。修改年级记录会清除已有批准，须重新明确批准才可播放；用途首次明确记录生效，拒绝或撤销后需新请求。':'先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。';
+  $('teacher-guidance').textContent=s.grade_gate?'分别记录用途与年级适宜性，再明确批准。修改年级记录会清除已有批准；重新评估用途会重置本项并停止旧播放，须确认本轮用途、年级并重新批准。拒绝或撤销后需新请求。':'先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。';
   if(role==='teacher'&&!rows.some(row=>row.request===review))review=(rows.find(row=>row.approval==='none')??rows[0])?.request??null;
   const selected=role==='teacher'?review:s.request;
   const shown=role==='teacher'?(rows.find(row=>row.request===review)??s):s;
@@ -50,7 +50,7 @@ async function event(action,request=role==='teacher'?(review??''):$('target').va
   if(busy){if(action!=='state')pendingEvent={action,request};return;}
   busy=true;const background=action==='state';if(!background)document.querySelectorAll('button').forEach(b=>b.disabled=true);
   if(action==='submit'||action==='select'||action==='revoke')stopMedia();
-  try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');render(s);
+  try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');if(role==='teacher'&&s.reassessed_request)review=s.reassessed_request;render(s);
     if(!background)$('event').textContent=`最近操作 ${s.event}：${s.accepted?'接受':'拒绝'}`;
     await syncMedia(s);
   }catch(e){stopMedia();lastState=null;queueSignature=null;stateSignature=null;review=null;$('target').replaceChildren();$('queue').replaceChildren();$('state').textContent='服务状态未确认；等待重新同步，未获确认批准。';$('permit').textContent='无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null,queue:[],view:role});$('event').textContent='错误：'+e.message;}

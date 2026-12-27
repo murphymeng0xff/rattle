@@ -52,6 +52,26 @@ struct ApprovalQueue {
         return true
     }
 
+    #if NATIVE_GRADE
+    mutating func reassessPurpose(_ key: String) -> String? {
+        guard var entry = entries[key], let index = order.firstIndex(of: key),
+              entry.decision != "rejected", entry.decision != "revoked" else { return nil }
+        // Reuse Replay.retry through ApprovalDemo: fresh request number,
+        // pending native policy result and cleared private teacher approval.
+        let request = entry.demo.retry()
+        let replacement = "\(runID)-r\(request.session)-\(request.number)"
+        entry.decision = "none"
+        entry.evidence = "none"
+        entry.purpose = "unknown"
+        entry.grade = nil
+        entries.removeValue(forKey: key)
+        entries[replacement] = entry
+        order[index] = replacement
+        if selected == key { selected = replacement }
+        return replacement
+    }
+    #endif
+
     mutating func apply(_ action: String, to key: String) throws -> Bool {
         guard var entry = entries[key] else { return false }
         let accepted: Bool
@@ -146,6 +166,9 @@ struct ApprovalQueue {
                       let input = try JSONSerialization.jsonObject(with: data) as? [String: String],
                       let action = input["action"] else { throw CLIError.invalid("invalid event") }
                 var accepted = false
+                #if NATIVE_GRADE
+                var reassessed: String?
+                #endif
                 let target = input["request"] ?? ""
                 switch action {
                 case "state": accepted = true
@@ -170,6 +193,9 @@ struct ApprovalQueue {
                 case "select": accepted = queue.select(target)
                 case "suggest", "approve", "reject", "revoke": accepted = try queue.apply(action, to: target)
                 #if NATIVE_GRADE
+                case "reassess-purpose":
+                    reassessed = queue.reassessPurpose(target)
+                    accepted = reassessed != nil
                 case "purpose-educational", "purpose-noneducational", "purpose-unknown",
                      "grade-suitable", "grade-unsuitable", "grade-unknown":
                     accepted = try queue.apply(action, to: target)
@@ -190,6 +216,7 @@ struct ApprovalQueue {
                 #if NATIVE_GRADE
                 output["grade_gate"] = true
                 output["native_path"] = "education → replay_matches → approval_permit → approval_grade_permit"
+                if let reassessed { output["reassessed_request"] = reassessed }
                 #endif
                 emit(output)
             } catch { emit(["error": String(describing: error)]) }

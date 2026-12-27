@@ -95,6 +95,48 @@ def main():
         check(event('grade-suitable', c)['approval'] == 'rejected')
         check(not event('approve', c)['accepted'])
         blocked(c)
+        # Reuse Replay.retry only through the explicit optional purpose action.
+        before = event('state')
+        check(not event('reassess-purpose', a)['accepted'])  # Revocation remains final.
+        check(not event('reassess-purpose', c)['accepted'])  # Rejection remains final.
+        check(event('state')['queue'] == before['queue'])
+        old_b = before['queue'][1]
+        reassessed = event('reassess-purpose', b)  # Reviewing B must not select it for the student.
+        new_b = reassessed['reassessed_request']
+        check(reassessed['accepted'] and new_b != b and reassessed['request'] == c)
+        check(len(reassessed['queue']) == 3 and reassessed['queue'][0] == before['queue'][0] and
+              reassessed['queue'][2] == before['queue'][2])
+        new_row = reassessed['queue'][1]
+        check(new_row['request'] == new_b and new_row['session'] == old_b['session'] and
+              new_row['number'] != old_b['number'] and new_row['sample'] == old_b['sample'])
+        check(new_row['purpose'] == 'unknown' and new_row['grade'] == 'missing' and
+              new_row['approval'] == 'none' and new_row['status'] == 'pending' and
+              new_row['policy_result'] == 3 and new_row['evidence'] == 'none' and not new_row['simulated_permit'])
+        for action in ('select', 'purpose-educational', 'approve', 'grade-suitable', 'reassess-purpose'):
+            check(not event(action, b)['accepted'])
+        blocked(b)
+        check(not event('select', new_b)['simulated_permit'])
+        check(event('purpose-educational', new_b)['accepted'])
+        check(event('grade-suitable', new_b)['accepted'])
+        blocked(new_b)
+        check(event('approve', new_b)['simulated_permit'])
+        with urlopen(url + '/media/' + new_b, timeout=5) as response:
+            check(response.status == 200 and response.read() == media.read_bytes())
+        # A selected reassessment switches only this row to its new pending identity.
+        again = event('reassess-purpose', new_b)
+        current = again['reassessed_request']
+        check(again['accepted'] and again['request'] == current and current != new_b and
+              not again['simulated_permit'] and len(again['queue']) == 3)
+        blocked(new_b)
+        check(event('approve', current)['accepted'])
+        blocked(current)
+        check(event('purpose-educational', current)['accepted'])
+        check(not event('grade-suitable', current)['simulated_permit'])
+        blocked(current)
+        check(event('approve', current)['simulated_permit'])
+        check(event('revoke', current)['accepted'])
+        check(not event('reassess-purpose', current)['accepted'])
+        blocked(current)
     finally:
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)
