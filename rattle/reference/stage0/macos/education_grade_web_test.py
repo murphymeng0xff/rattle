@@ -35,8 +35,10 @@ def main():
                                  headers={'Content-Type': 'application/json'}), timeout=5) as response:
                 return json.load(response)
 
-        def blocked(request):
-            check(not event('permit', request)['target_permit'])
+        def blocked(request, *reasons):
+            result = event('permit', request)
+            check(not result['target_permit'])
+            check(result['target_denial_reasons'] == list(reasons))
             try:
                 urlopen(url + '/media/' + request, timeout=5)
                 raise AssertionError('unpermitted synthetic media loaded')
@@ -45,48 +47,51 @@ def main():
 
         check(event('state')['grade_gate'])
         a = event('submit')['request']
-        blocked(a)
+        blocked(a, 'not_approved', 'purpose_not_allowed', 'grade_unconfirmed')
         check(event('purpose-educational', a)['accepted'])
         check(event('approve', a)['accepted'])
-        blocked(a)  # Missing grade despite explicit approval and educational purpose.
-        for action in ('grade-unknown', 'grade-unsuitable'):
+        blocked(a, 'grade_unconfirmed')  # Missing grade despite approval and educational purpose.
+        for action, reason in (('grade-unknown', 'grade_unconfirmed'), ('grade-unsuitable', 'grade_unsuitable')):
             changed = event(action, a)
             check(changed['accepted'] and changed['approval'] == 'none')
             check(event('approve', a)['accepted'])
-            blocked(a)
+            blocked(a, reason)
         suitable = event('grade-suitable', a)
         check(suitable['approval'] == 'none' and not suitable['simulated_permit'])
-        blocked(a)
+        blocked(a, 'not_approved')
         check(event('approve', a)['simulated_permit'])
+        permitted = event('permit', a)
+        check(permitted['target_permit'] and permitted['target_denial_reasons'] == [])
+        blocked('previous-run-request', 'request_mismatch')
         check(event('grade-suitable', a)['simulated_permit'])  # Same value is not a changed assessment.
         with urlopen(url + '/media/' + a, timeout=5) as response:
             check(response.status == 200 and response.read() == media.read_bytes())
         unknown = event('grade-unknown', a)
         check(unknown['grade'] == 'unknown' and unknown['approval'] == 'none')
-        blocked(a)
+        blocked(a, 'not_approved', 'grade_unconfirmed')
         check(not event('grade-suitable', a)['simulated_permit'])
-        blocked(a)
+        blocked(a, 'not_approved')
         check(event('approve', a)['simulated_permit'])
         b = event('submit')['request']
-        blocked(a)  # Original approval is retained but cannot permit a selected new row.
-        blocked(b)
+        blocked(a, 'request_mismatch')  # Approved but no longer selected.
+        blocked(b, 'not_approved', 'purpose_not_allowed', 'grade_unconfirmed')
         check(not event('reject', a)['accepted'])  # Existing first decision rule.
         check(event('grade-suitable', b)['accepted'])
         check(event('approve', b)['accepted'])
-        blocked(b)  # Unknown purpose remains independent of suitable grade.
+        blocked(b, 'purpose_not_allowed')  # Unknown purpose remains independent of suitable grade.
         check(event('purpose-noneducational', b)['policy_result'] == 1)
-        blocked(b)
+        blocked(b, 'purpose_not_allowed')
         check(not event('purpose-educational', b)['accepted'])  # First completed purpose wins.
         check(event('select', a)['simulated_permit'])
         check(event('revoke', a)['accepted'])
-        blocked(a)
+        blocked(a, 'not_approved')
         check(event('grade-unknown', a)['approval'] == 'revoked')
         check(event('grade-suitable', a)['approval'] == 'revoked')
         check(not event('approve', a)['accepted'])
         check(not event('approve', 'previous-run-request')['accepted'])
         check(not event('grade-suitable', 'previous-run-request')['accepted'])
         check(not event('purpose-educational', 'previous-run-request')['accepted'])
-        blocked(a)
+        blocked(a, 'not_approved')
         c = event('submit')['request']
         check(event('purpose-educational', c)['accepted'])
         check(event('grade-suitable', c)['accepted'])
@@ -94,7 +99,7 @@ def main():
         check(event('grade-unknown', c)['approval'] == 'rejected')
         check(event('grade-suitable', c)['approval'] == 'rejected')
         check(not event('approve', c)['accepted'])
-        blocked(c)
+        blocked(c, 'not_approved')
         # Reuse Replay.retry only through the explicit optional purpose action.
         before = event('state')
         check(not event('reassess-purpose', a)['accepted'])  # Revocation remains final.
@@ -114,11 +119,11 @@ def main():
               new_row['policy_result'] == 3 and new_row['evidence'] == 'none' and not new_row['simulated_permit'])
         for action in ('select', 'purpose-educational', 'approve', 'grade-suitable', 'reassess-purpose'):
             check(not event(action, b)['accepted'])
-        blocked(b)
+        blocked(b, 'request_mismatch')
         check(not event('select', new_b)['simulated_permit'])
         check(event('purpose-educational', new_b)['accepted'])
         check(event('grade-suitable', new_b)['accepted'])
-        blocked(new_b)
+        blocked(new_b, 'not_approved')
         check(event('approve', new_b)['simulated_permit'])
         with urlopen(url + '/media/' + new_b, timeout=5) as response:
             check(response.status == 200 and response.read() == media.read_bytes())
@@ -127,16 +132,16 @@ def main():
         current = again['reassessed_request']
         check(again['accepted'] and again['request'] == current and current != new_b and
               not again['simulated_permit'] and len(again['queue']) == 3)
-        blocked(new_b)
+        blocked(new_b, 'request_mismatch')
         check(event('approve', current)['accepted'])
-        blocked(current)
+        blocked(current, 'purpose_not_allowed', 'grade_unconfirmed')
         check(event('purpose-educational', current)['accepted'])
         check(not event('grade-suitable', current)['simulated_permit'])
-        blocked(current)
+        blocked(current, 'not_approved')
         check(event('approve', current)['simulated_permit'])
         check(event('revoke', current)['accepted'])
         check(not event('reassess-purpose', current)['accepted'])
-        blocked(current)
+        blocked(current, 'not_approved')
     finally:
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)

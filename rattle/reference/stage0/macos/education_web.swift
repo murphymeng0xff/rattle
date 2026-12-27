@@ -53,6 +53,21 @@ struct ApprovalQueue {
     }
 
     #if NATIVE_GRADE
+    // Explain a denied permit only. Never attribute the selected row's
+    // approval or assessment to a stale or unselected target.
+    func denialReasons(_ key: String) -> [String] {
+        guard selected == key, let entry = entries[key], let current = entry.demo.replay.current else {
+            return ["request_mismatch"]
+        }
+        var reasons: [String] = []
+        if entry.decision != "approved" { reasons.append("not_approved") }
+        if !current.completed || current.result != 0 { reasons.append("purpose_not_allowed") }
+        if entry.grade != 1 {
+            reasons.append(entry.grade == 0 ? "grade_unsuitable" : "grade_unconfirmed")
+        }
+        return reasons.isEmpty ? ["native_denied"] : reasons
+    }
+
     mutating func reassessPurpose(_ key: String) -> String? {
         guard var entry = entries[key], let index = order.firstIndex(of: key),
               entry.decision != "rejected", entry.decision != "revoked" else { return nil }
@@ -215,6 +230,9 @@ struct ApprovalQueue {
                     "real_playback": false, "production_authentication": false], uniquingKeysWith: { _, new in new })
                 #if NATIVE_GRADE
                 output["grade_gate"] = true
+                if action == "permit" {
+                    output["target_denial_reasons"] = accepted ? [] : queue.denialReasons(target)
+                }
                 output["native_path"] = "education → replay_matches → approval_permit → approval_grade_permit"
                 if let reassessed { output["reassessed_request"] = reassessed }
                 #endif
