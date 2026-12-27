@@ -35,6 +35,10 @@ def main():
                                  headers={'Content-Type': 'application/json'}), timeout=5) as response:
                 return json.load(response)
 
+        def playable(request):
+            with urlopen(url + '/media/' + request, timeout=5) as response:
+                check(response.status == 200 and response.read() == media.read_bytes())
+
         def blocked(request, *reasons):
             result = event('permit', request)
             check(not result['target_permit'])
@@ -70,8 +74,7 @@ def main():
         check(permitted['denial_reasons'] == permitted['queue'][0]['denial_reasons'] == [])
         blocked('previous-run-request', 'request_mismatch')
         check(event('grade-suitable', a)['simulated_permit'])  # Same value is not a changed assessment.
-        with urlopen(url + '/media/' + a, timeout=5) as response:
-            check(response.status == 200 and response.read() == media.read_bytes())
+        playable(a)
         unknown = event('grade-unknown', a)
         check(unknown['grade'] == 'unknown' and unknown['approval'] == 'none')
         blocked(a, 'not_approved', 'grade_unconfirmed')
@@ -131,8 +134,7 @@ def main():
         check(event('grade-suitable', new_b)['accepted'])
         blocked(new_b, 'not_approved')
         check(event('approve', new_b)['simulated_permit'])
-        with urlopen(url + '/media/' + new_b, timeout=5) as response:
-            check(response.status == 200 and response.read() == media.read_bytes())
+        playable(new_b)
         # A selected reassessment switches only this row to its new pending identity.
         again = event('reassess-purpose', new_b)
         current = again['reassessed_request']
@@ -145,7 +147,31 @@ def main():
         check(not event('grade-suitable', current)['simulated_permit'])
         blocked(current, 'not_approved')
         check(event('approve', current)['simulated_permit'])
-        check(event('revoke', current)['accepted'])
+        # Both requests are approved, but only the selected one can play.
+        other = event('submit')['request']
+        check(event('purpose-educational', other)['accepted'])
+        check(event('grade-suitable', other)['accepted'])
+        check(event('approve', other)['simulated_permit'])
+        playable(other)
+        blocked(current, 'request_mismatch')
+        check(event('select', current)['simulated_permit'])
+        playable(current)
+        blocked(other, 'request_mismatch')
+        check(event('grade-unsuitable', current)['approval'] == 'none')
+        blocked(current, 'not_approved', 'grade_unsuitable')
+        check(event('grade-suitable', current)['accepted'])
+        blocked(current, 'not_approved')
+        check(event('approve', current)['simulated_permit'])
+        playable(current)
+        check(event('select', other)['simulated_permit'])
+        playable(other)
+        revoked = event('revoke', current)
+        check(revoked['accepted'] and revoked['request'] == other and revoked['simulated_permit'])
+        playable(other)
+        blocked(current, 'request_mismatch')
+        selected = event('select', current)
+        check(selected['request'] == current and selected['approval'] == 'revoked')
+        check(not selected['simulated_permit'] and selected['denial_reasons'] == ['not_approved'])
         check(not event('reassess-purpose', current)['accepted'])
         blocked(current, 'not_approved')
     finally:
