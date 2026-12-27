@@ -724,6 +724,39 @@ No tool installation, Rattle/AnTT invocation, old acceptance or proof run,
 model/API call or real device connection was involved. Generated manifests,
 paths, logs, caches and binaries remain in local scratch storage.
 
+### Offline four-export archive and SwiftPM smoke test
+
+From the repository root, set `OBJECT` to the validated **macOS arm64**
+`web/education.o` from a native approval-grade build (not a simulator object).
+Set `SCRATCH` to an existing authorized temporary directory. With the lid open,
+use the installed Apple tools and the same two local packages as above:
+
+```sh
+src=rattle/reference/stage0/macos
+out=$(mktemp -d "$SCRATCH/four-repro.XXXXXXXX") || exit 1
+/usr/bin/xcrun vtool -show-build "$OBJECT"
+ZERO_AR_DATE=1 /usr/bin/xcrun libtool -static -D -o "$out/libeducation.a" "$OBJECT"
+/usr/bin/ar -t "$out/libeducation.a"
+/usr/bin/lipo -archs "$out/libeducation.a"
+/usr/bin/nm -gU "$out/libeducation.a"
+/usr/bin/python3 -I -B "$src/education_swiftpm.py" --four-exports \
+  "$out/libeducation.a" "$out/package"
+```
+
+Expect platform `MACOS`, one `education.o` payload plus the archive index,
+architecture `arm64` and four definitions: `_education`, `_approval_permit`,
+`_approval_grade_permit` and `_replay_matches`. The Debug consumer passes
+`-Xcc -DNATIVE_APPROVAL -Xcc -DNATIVE_GRADE -Xcc -DNATIVE_REPLAY` to import
+all four declarations from the public `education.h`. It links only the archive.
+The driver checks each linked definition and direct call. Look for
+`same-process cases=6 passed` followed by `four-export smoke: PASS` in the
+results. The additional checks exercise approval, unknown grade rejection and
+a replay session differing only in bit 63.
+
+This smoke test is separate from the earlier 1,938-check offline Debug run.
+The input object's `minos 13.0` is build metadata; the package still targets
+macOS 26.0. Local execution does not establish macOS 13 or cross-host behavior.
+
 ## Synthetic playback event replay in Swift
 
 The targeted survey at baseline `46bcb31a0c39b6a754ac570251b26eec8c3f693b`
