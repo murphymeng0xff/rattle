@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import signal
 import subprocess as sp
 import sys
 import tempfile
@@ -23,6 +24,9 @@ class RunTest(unittest.TestCase):
     def job(self, script, **kwargs):
         return pipeline.run(self.root, 'job', ['/bin/sh', '-c', script], **kwargs)
 
+    def log(self):
+        return (self.root / 'job.log').read_text()
+
     def check_cleanup(self, status):
         self.assertEqual((self.root / 'job.exit').read_text(), f'{status}\n')
         child = int((self.root / 'job.out').read_text())
@@ -38,6 +42,7 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'job timed out'):
             self.job('sleep 3 & echo $!; wait', timeout=0.8)
         self.check_cleanup(-9)
+        self.assertIn('stage outcome: job timed out', self.log())
 
     def mock_rss(self, kib):
         run = sp.run
@@ -52,12 +57,63 @@ class RunTest(unittest.TestCase):
     def test_wait_at_limit(self):
         with self.mock_rss(4 * 1024**2):
             self.assertEqual(self.job('sleep 1 & wait; echo done'), 'done')
-        self.assertIn('sampled peak KiB 4194304 ', (self.root / 'job.log').read_text())
+        self.assertIn('sampled peak KiB 4194304 ', self.log())
+        self.assertNotIn('stage outcome:', self.log())
 
     def test_over_limit(self):
         with self.mock_rss(4 * 1024**2 + 1), self.assertRaisesRegex(RuntimeError, 'job exceeded 4 GiB RSS'):
             self.job('sleep 3 & echo $!; wait')
         self.check_cleanup(-9)
+        self.assertIn('stage outcome: job exceeded 4 GiB RSS', self.log())
+
+    def stop_during(self, module, name):
+        original = getattr(module, name)
+
+        def interrupt(*args):
+            signal.raise_signal(signal.SIGTERM)
+            return original(*args)
+
+        previous = signal.signal(signal.SIGTERM, pipeline.request_stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        self.addCleanup(setattr, pipeline, 'stop_requested', pipeline.stop_requested)
+        self.addCleanup(setattr, pipeline, 'stop_time', pipeline.stop_time)
+        return patch.object(module, name, interrupt)
+
+    def test_external_stop(self):
+        with self.stop_during(pipeline, 'watch_exit'), self.assertRaises(SystemExit) as stop:
+            self.job('sleep 3 & echo $!; wait')
+        self.assertEqual(stop.exception.code, 143)
+        self.check_cleanup(-9)
+        self.assertIn('stage outcome: external stop (SIGTERM)', self.log())
+
+    def test_timeout_while_draining(self):
+        with self.stop_during(pipeline, 'watch_exit'), self.assertRaisesRegex(RuntimeError, 'job timed out'):
+            self.job('sleep 3 & echo $!; wait', timeout=0.8, drain=True)
+        self.check_cleanup(-9)
+        log = self.log()
+        self.assertLess(log.index('SIGTERM requested'), log.index('stage outcome: job timed out'))
+
+    def test_stop_with_successful_drain(self):
+        with self.stop_during(pipeline, 'watch_exit'), self.assertRaises(SystemExit) as stop:
+            self.job('sleep 0.1', drain=True)
+        self.assertEqual(stop.exception.code, 143)
+        self.assertEqual((self.root / 'job.exit').read_text(), '0\n')
+        log = self.log()
+        self.assertLess(log.index('SIGTERM requested'), log.index('stage outcome: child exited with status 0'))
+
+    def test_stop_during_timeout_cleanup(self):
+        with self.stop_during(os, 'killpg'), self.assertRaisesRegex(RuntimeError, 'job timed out'):
+            self.job('sleep 3 & echo $!; wait', timeout=0.8)
+        self.check_cleanup(-9)
+        log = self.log()
+        self.assertLess(log.index('stage outcome: job timed out'), log.index('SIGTERM requested'))
+
+    def test_rss_sample_at_deadline(self):
+        with self.mock_rss(4 * 1024**2 + 1), self.assertRaisesRegex(RuntimeError, 'job exceeded 4 GiB RSS'):
+            self.job('sleep 3 & echo $!; wait', timeout=0.3)
+        self.check_cleanup(-9)
+        log = self.log()
+        self.assertLess(log.index('timeout deadline reached'), log.index('stage outcome: job exceeded 4 GiB RSS'))
 
 
 if __name__ == '__main__':

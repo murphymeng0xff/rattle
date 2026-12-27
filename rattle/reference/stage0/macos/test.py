@@ -63,11 +63,14 @@ def require(ok, message):
 
 
 stop_requested = False
+stop_time = None
 
 
 def request_stop(signum, frame):
     # Never unwind Popen, wait or stage logging from a signal handler.
-    global stop_requested
+    global stop_requested, stop_time
+    if not stop_requested:
+        stop_time = time.monotonic()
     stop_requested = True
 
 
@@ -102,12 +105,17 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
         proc = sp.Popen(args, cwd=cwd, start_new_session=True, stdout=out, stderr=log)
         peak = 0
         exited = False
+        reason = None
+        decided = None
         try:
             with closing(select.kqueue()) as queue:
                 exited = not watch_exit(queue, proc.pid)
                 while not exited:
-                    remaining = timeout - (time.monotonic() - start)
-                    require(remaining > 0, tag + ' timed out')
+                    now = time.monotonic()
+                    remaining = timeout - (now - start)
+                    if not remaining > 0:
+                        decided = now
+                        raise RuntimeError(tag + ' timed out')
                     if queue.control(None, 1, min(remaining, 0.5)):
                         exited = True
                         break
@@ -117,8 +125,14 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     rss = sp.run(['/bin/ps', '-o', 'rss=', '-p', str(proc.pid)],
                                  capture_output=True, timeout=2).stdout.strip()
                     peak = max(peak, int(rss or 0))
-                    require(peak <= 4 * 1024**2, tag + ' exceeded 4 GiB RSS')
+                    if peak > 4 * 1024**2:
+                        decided = time.monotonic()
+                        raise RuntimeError(tag + ' exceeded 4 GiB RSS')
+        except (RuntimeError, SystemExit) as error:
+            reason = 'external stop (SIGTERM)' if isinstance(error, SystemExit) else str(error)
+            raise
         finally:
+            finished = decided if decided is not None else time.monotonic()
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
@@ -127,6 +141,17 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     raise
             status = proc.wait()
             (directory / (tag + '.exit')).write_text(f'{status}\n')
+            # A stop can precede a limit while draining, or arrive during cleanup.
+            events = []
+            if stop_time is not None:
+                events.append((stop_time, 'SIGTERM requested'))
+            if reason and finished - start >= timeout:
+                events.append((start + timeout, 'timeout deadline reached'))
+            if reason or (exited and stop_requested):
+                outcome = reason or f'child exited with status {status}'
+                events.append((finished, 'stage outcome: ' + outcome))
+            for when, event in sorted(events, key=lambda item: item[0]):
+                print('seconds', when - start, event, file=log)
             print('sampled peak KiB', peak, 'seconds', time.monotonic() - start, file=log)
             print(directory.name, tag, status, flush=True)
     check_lid()
