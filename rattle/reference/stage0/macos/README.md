@@ -1308,6 +1308,12 @@ Compilation succeeded without a new limitation. No proof, backend expansion,
 component installation, real device/video/data, model/API call or cryptanalysis
 was involved; existing untracked workspace evidence and local outputs remain.
 
+### Optional independent grade-fit composition
+
+[education_grade.md](education_grade.md) documents the opt-in four-condition
+synthetic native gate, its Swift composition, reproduction and ARM64 acceptance.
+The ordinary three-condition export and existing preview keep their behavior.
+
 ### Loopback synthetic approval page
 
 Baseline: `50685052da4fdbc6aae7aaf44fe2b70d1643d35f`.

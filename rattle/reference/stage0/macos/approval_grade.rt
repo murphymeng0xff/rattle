@@ -1,0 +1,8 @@
+// Optional synthetic fourth condition, independent of educational purpose.
+// Only 1 establishes grade suitability; 0 and 2..255 never permit.
+#[unsafe(no_mangle)]
+pub extern "C" fn approval_grade_permit(approved: u8, current_match: u8, policy_allowed: u8, grade_suitable: u8) -> u8 {
+    if grade_suitable == 1 {
+        approval_permit(approved, current_match, policy_allowed)
+    } else { 0 }
+}

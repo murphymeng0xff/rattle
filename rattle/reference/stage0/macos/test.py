@@ -677,6 +677,8 @@ def main():
                           help='emit the education policy and replay token matcher together')
     examples.add_argument('--emit-approval', dest='example', action='store_const', const='approval',
                           help='emit education, replay matching and the synthetic approval gate')
+    examples.add_argument('--emit-approval-grade', dest='example', action='store_const', const='approval_grade',
+                          help='also emit the optional independent synthetic grade-fit gate')
     examples.add_argument('--check-replay-mir', dest='check_mir', action='store_const', const='replay',
                           help='check the replay matcher on the lowered MIR')
     examples.add_argument('--check-approval-mir', dest='check_mir', action='store_const', const='approval',
@@ -712,10 +714,12 @@ def main():
         ('escape', 'fn ignore(x: &u8) -> u8 { 7 }\nfn main() -> u8 { let x: u8 = 9; ignore(&x) }\n', None),
         ('overwrite', 'fn main() -> u8 { let mut x: u8 = 1; x = 2; x }\n', None),
     )
-    if args.example in ('replay', 'approval'):
+    if args.example in ('replay', 'approval', 'approval_grade'):
         names = ('education.rt', 'replay.rt')
-        if args.example == 'approval':
+        if args.example in ('approval', 'approval_grade'):
             names += ('approval.rt',)
+        if args.example == 'approval_grade':
+            names += ('approval_grade.rt',)
         program = '\n'.join(Path(__file__).with_name(name).read_text()
                             for name in names)
         cases = [(args.example, program, None)]
@@ -759,7 +763,7 @@ def main():
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
                                       mir_template=mir_template,
-                                      exports=case in ('decision', 'education', 'education_index', 'replay', 'approval'))
+                                      exports=case in ('decision', 'education', 'education_index', 'replay', 'approval', 'approval_grade'))
             if mir_template:
                 run(directory, mir_template, [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
