@@ -1,10 +1,12 @@
 """Exercise stage0 u8 returns, calls and array indexing on an Apple Silicon MacBook."""
 
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import signal
 import struct
@@ -67,8 +69,20 @@ def check_lid():
     require(state == ['No'], f'lid closed or unknown: {state}')
 
 
+def watch_exit(queue, pid):
+    # Observe exit without reaping: the session leader pins its PGID until wait().
+    event = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                          flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)
+    try:
+        queue.control([event], 0, 0)
+    except ProcessLookupError:
+        return False  # Already exited before registration.
+    return True
+
+
 def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
     check_lid()
+    require(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL, 'need default SIGCHLD to retain child PID')
     start = time.monotonic()
     cwd = cwd or directory
     output = directory / (tag + '.out')
@@ -76,21 +90,28 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0):
         print(cwd, shlex.join(args), f'timeout={timeout}', file=log, flush=True)
         proc = sp.Popen(args, cwd=cwd, start_new_session=True, stdout=out, stderr=log)
         peak = 0
+        exited = False
         try:
-            while proc.poll() is None:
-                remaining = timeout - (time.monotonic() - start)
-                require(remaining > 0, tag + ' timed out')
-                try:
-                    proc.wait(timeout=min(remaining, 0.5))
-                except sp.TimeoutExpired:
+            with closing(select.kqueue()) as queue:
+                exited = not watch_exit(queue, proc.pid)
+                while not exited:
+                    remaining = timeout - (time.monotonic() - start)
+                    require(remaining > 0, tag + ' timed out')
+                    if queue.control(None, 1, min(remaining, 0.5)):
+                        exited = True
+                        break
                     check_lid()
                     rss = sp.run(['/bin/ps', '-o', 'rss=', '-p', str(proc.pid)],
                                  capture_output=True, timeout=2).stdout.strip()
                     peak = max(peak, int(rss or 0))
                     require(peak <= 4 * 1024**2, tag + ' exceeded 4 GiB RSS')
         finally:
-            if proc.poll() is None:
+            try:
                 os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                # Darwin can report EPERM when only the zombie leader remains.
+                if not exited and proc.poll() is None:
+                    raise
             status = proc.wait()
             (directory / (tag + '.exit')).write_text(f'{status}\n')
             print('sampled peak KiB', peak, 'seconds', time.monotonic() - start, file=log)
