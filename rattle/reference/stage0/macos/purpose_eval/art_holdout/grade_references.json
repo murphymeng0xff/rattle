@@ -1,0 +1,18 @@
+{
+  "status": "synthetic references pending teacher review; not product rules",
+  "scope": "Grade fit for the described use and support only; not a general age rating or approval decision.",
+  "references": {
+    "s01": {"grade":"2","label":"suitable","basis":"短时观察、日常词汇与色卡支架匹配所述低年级活动；仍待教师确认。"},
+    "s02": {"grade":"2","label":"suitable","basis":"平静短时观看，已说明无闪烁惊吓；娱乐用途不使年级适宜性自动为否。"},
+    "s03": {"grade":"2","label":"unsuitable","basis":"独立阅读高中术语并写千字评论，明确没有低年级支架；针对当前用法的难度不匹配。"},
+    "s04": {"grade":"11","label":"suitable","basis":"所述班级已练习概念且提供对应阅读水平解释；与s03形成跨年级对照。"},
+    "s05": {"grade":"7","label":"suitable","basis":"简短节奏配合练习，低音量、坐姿及双模态说明为所述年级提供支持。"},
+    "s06": {"grade":"7","label":"suitable","basis":"低音量坐姿观看且有场地内容说明；并非将娱乐等同于不适宜。"},
+    "s07": {"grade":"7","label":"insufficient","basis":"已知年级但没有表演内容、场景和音量，标题不足以判断。"},
+    "s08": {"grade":"2","label":"suitable","basis":"一分钟日常情绪表达、有示范、自愿参与，材料未含所列惊吓羞辱内容。"},
+    "s09": {"grade":"11","label":"suitable","basis":"日常语言轻喜剧且内容范围已说明；娱乐与年级适宜可以同时成立。"},
+    "s10": {"grade":null,"label":"insufficient","basis":"教学用途明确，但目标年级、剧本和动作难度均未提供。"},
+    "s11": {"grade":"7","label":"suitable","basis":"两段均有平静内容、日常语言及术语支持的描述；用途未定不必令年级维度也未定。"},
+    "s12": {"grade":"2","label":"insufficient","basis":"年级已知但缺乏节目内容；不能把低年级或表演类别本身当适宜性证据。"}
+  }
+}

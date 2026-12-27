@@ -1,0 +1,5 @@
+{
+  "kind": "synthetic constant predictions for plumbing only; no model was called",
+  "purpose": {"predictions": {"s01":"pending","s02":"pending","s03":"pending","s04":"pending","s05":"pending","s06":"pending","s07":"pending","s08":"pending","s09":"pending","s10":"pending","s11":"pending","s12":"pending"}},
+  "grade": {"s01":"insufficient","s02":"insufficient","s03":"insufficient","s04":"insufficient","s05":"insufficient","s06":"insufficient","s07":"insufficient","s08":"insufficient","s09":"insufficient","s10":"insufficient","s11":"insufficient","s12":"insufficient"}
+}
