@@ -1314,6 +1314,33 @@ was involved; existing untracked workspace evidence and local outputs remain.
 synthetic native gate, its Swift composition, reproduction and ARM64 acceptance.
 The ordinary three-condition export and existing preview keep their behavior.
 
+For the four sources at `36ee176871cff0fea1ef4c168ae6be338e51961a`, use the
+same `src`, `ANTT` and `SCRATCH` as in that document and fresh output paths:
+
+```sh
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/grade-build" --emit-approval-grade
+/usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$SCRATCH/grade-proof" --check-approval-grade-mir
+gate="$SCRATCH/grade-proof/approval_grade"
+cmp "$SCRATCH/grade-build/approval_grade/main.rt" "$gate/main.rt"
+cmp "$SCRATCH/grade-build/approval_grade/generated.s" "$gate/generated.s"
+shasum -a 256 "$gate/Lower.out"
+```
+
+[ApprovalGradeMir.antt.in](ApprovalGradeMir.antt.in) uses the complete accepted
+`lower_exports mac` result for both rendering and `Darwin.pure_run`. `exports`
+checks the table including `approval_grade_permit` (41). Unlike the separate
+`--check-approval-mir` check of entry 40, `correct` starts at 41 and follows
+its call to 40 when grade suitability is 1. Together with `permit_iff` and
+`deny_otherwise`, it establishes for arbitrary `u8` inputs that the result is
+1 exactly when approval, current match, policy allow and grade suitability are
+all 1, and 0 otherwise. `ApprovalGradeMir.log` recorded 8 declarations admitted,
+0 rejected, 0 with holes (`antt check --no-cache`). Both comparisons matched;
+`Lower.out` SHA-256 was `10772c90cd5580c8274681754d97cec2e09ceaf3a0eb96dcaadaea406941dd5c`.
+
+The host remains responsible for authenticating and associating all four inputs
+with the request. This pure MIR result excludes source lowering and reinsertion,
+Swift, FFI, devices and machine code.
+
 ### Loopback synthetic approval page
 
 Baseline: `50685052da4fdbc6aae7aaf44fe2b70d1643d35f`.

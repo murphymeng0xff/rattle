@@ -683,6 +683,8 @@ def main():
                           help='check the replay matcher on the lowered MIR')
     examples.add_argument('--check-approval-mir', dest='check_mir', action='store_const', const='approval',
                           help='check the permit gate on the lowered MIR')
+    examples.add_argument('--check-approval-grade-mir', dest='check_mir', action='store_const', const='approval_grade',
+                          help='check the four-condition permit gate on the lowered MIR')
     for name in ('stdout', 'allowlist', 'decision', 'education'):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
@@ -690,7 +692,7 @@ def main():
     mir_template = None
     if args.check_mir:
         args.example = args.check_mir
-        mir_template = args.check_mir.capitalize() + 'Mir'
+        mir_template = ''.join(part.capitalize() for part in args.check_mir.split('_')) + 'Mir'
     antt = str(args.antt.resolve(strict=True))
     output = args.output.resolve()
     check_lid()
