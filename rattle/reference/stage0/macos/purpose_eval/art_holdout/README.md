@@ -94,3 +94,72 @@ Only pass the exported `input.json` to a future evaluator, never this README or
 the mapping/reference files. No future model evaluation is performed by these
 commands. A teacher should review purpose, grade fit and supporting assumptions
 independently before any substantive use; no product integration is included.
+
+## Blinded teacher questionnaire and independent review entry point
+
+`review.py` adds offline preparation, strict answer validation and pairwise
+agreement reporting. The existing `blind.py` already covers opaque identifiers
+and private mappings, so its exporter and verifier are reused unchanged. The
+existing scorer assesses predictions against references, not independent
+annotations; it is deliberately not used to decide which reviewer is right.
+No teacher has been contacted and no real teacher answers are included.
+
+First use a fresh blind export as above, or reuse its existing `input.json` and
+private `mapping.json`. A preparer runs:
+
+```sh
+python3 art_holdout/review.py export /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-holdout-fresh /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-teacher-packet
+```
+
+The output directory must be new. Give each reviewer **only** its
+`questionnaire.json` and a separate copy of `blank_answers.json`. The
+questionnaire contains exactly the synthetic scenario inputs, existing random
+opaque IDs and generic two-axis annotation guidance in Chinese. No source IDs,
+reference labels, annotation rationales, mappings or other reviewers' answers
+are exported. Preparation verifies the blind export against its private mapping;
+the validation/comparison entry points need only the public questionnaire and
+submitted answers. They do not load the case references or mapping. The supplied
+guidance is generic, not an item-specific hint or an answer key.
+
+Fill each template row's `purpose` with one of `educational`, `noneducational`,
+`mixed`, `insufficient`, and `grade` with one of `suitable`, `unsuitable`,
+`insufficient`. These are independent axes. Do not enter the legacy scorer's
+`allow`/`deny` vocabulary here. Keep the opaque `id` unchanged. Every item must
+have exactly one completed row with both labels; a `null` or missing label is
+incomplete, whereas `insufficient` is an explicit substantive annotation. The
+file format is `{"answers": [{"id": "<opaque ID>", "purpose": "<label>",
+"grade": "<label>"}, ...]}`. No reviewer names or personal data are required.
+
+Validate independently completed `left.json` and `right.json`, then compare:
+
+```sh
+python3 art_holdout/review.py validate /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-teacher-packet/questionnaire.json /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/left.json
+python3 art_holdout/review.py validate /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-teacher-packet/questionnaire.json /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/right.json
+python3 art_holdout/review.py compare /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-teacher-packet/questionnaire.json /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/left.json /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/right.json
+```
+
+Comparison prints separate `purpose` and `grade` objects containing
+`agreement_count`, `disagreement_count`, `denominator` and `disagreements` (opaque
+ID plus each side's label). Both denominators include all validated items,
+including `insufficient`; matching is by ID and independent of answer row order.
+An incomplete, duplicate, unknown-ID or invalid-label submission fails instead
+of silently reducing a denominator. Agreement is not correctness. No winner,
+merged label, adjudication or reference update is produced. Disagreements remain
+for later human discussion outside this tool. Export never overwrites an
+existing packet; validation and comparison only read their inputs.
+
+Reproduce a **synthetic**, reference-independent double-fill check locally:
+
+```sh
+python3 art_holdout/check_review.py /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-holdout-fresh /var/folders/7r/z_ly3lz52yb0y4cl3drmxsdr0000gn/T/opencode/art-review-smoke-1
+```
+
+This retains a clean `packet/` separately from generated synthetic answer files,
+negative-test artifacts and `synthetic_disagreement_report.json`. The two
+synthetic answers cycle labels by shuffled row position, never by input content
+or reference answer. Expected purpose agreement is **10/12**, with 2 disagreement
+items; expected grade agreement is **9/12**, with 3 disagreement items. Repeated
+comparison is identical, and all original reference files remain byte-for-byte
+unchanged. These numbers demonstrate transport and reporting only, not actual
+teacher agreement or model performance. Generated questionnaires and answer
+files stay in the authorized temporary directory and are not repository inputs.
