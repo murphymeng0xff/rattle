@@ -1525,6 +1525,29 @@ The host remains responsible for authenticating and associating all four inputs
 with the request. This pure MIR result excludes source lowering and reinsertion,
 Swift, FFI, devices and machine code.
 
+### Quick C smoke test for the four macOS exports
+
+From the repository root on Apple silicon, point `obj` at an existing arm64
+macOS `education.o` from a grade-enabled web build and `out` at a fresh writable
+directory. This example uses [education.h](education.h) and links directly:
+
+```sh
+src=rattle/reference/stage0/macos
+obj=/path/to/out/web/education.o
+out=/path/to/scratch
+/usr/bin/clang -std=c11 -Wall -Wextra -Werror -target arm64-apple-macos13.0 \
+    "$src/education_smoke.c" "$obj" -o "$out/education_smoke" &&
+    "$out/education_smoke"
+```
+
+[education_smoke.c](education_smoke.c) prints `education smoke: PASS` and exits
+0 after 11 fixed checks. The first mismatch prints the call and both values to
+stderr and exits 1. `education` returns 0 for allow; both permit gates require
+exactly 1 for each flag, rejecting bytes such as 2 and 255. `replay_matches`
+must detect a difference in bit 63 of either identifier. No exhaustive sweep
+is run. The example ran on macOS 26.7.3; the 13.0 deployment target does not
+establish that it ran on macOS 13.
+
 ### Compare two offline approval-grade builds
 
 Run from a clean repository root at `f32ce54d9f7480af6eeeba050e742a72b5ceb73d`
