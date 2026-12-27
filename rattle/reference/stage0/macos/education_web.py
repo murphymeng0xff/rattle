@@ -3,6 +3,7 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -13,7 +14,13 @@ import test as pipeline
 import preflight
 
 
-def build(assembly, output, grade_gate=False):
+def deployment_flags(version):
+    if not re.fullmatch(r'[1-9][0-9]\.(0|[1-9][0-9]?)', version) or version.startswith('10.'):
+        raise argparse.ArgumentTypeError('expected macOS MAJOR.MINOR (11.0 or later, e.g. 13.0)')
+    return ('-target', 'arm64-apple-macosx' + version)
+
+
+def build(assembly, output, grade_gate=False, target_flags=()):
     grade_flags = ('-DGRADE_WEB', '-DNATIVE_GRADE', '-Xcc', '-DNATIVE_GRADE') if grade_gate else ()
     run_host(assembly, output, 'education_web.swift', 'native web host ready',
              extra_sources=('education_cli.swift', 'education_replay.swift', 'education_approval.swift') +
@@ -21,11 +28,11 @@ def build(assembly, output, grade_gate=False):
              swift_flags=('-parse-as-library', '-DAPPROVAL_DEMO', '-DCONCURRENT_REPLAY',
                           '-DAPPROVAL_WEB', '-DNATIVE_REPLAY', '-Xcc', '-DNATIVE_REPLAY',
                            '-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL') + grade_flags,
-             host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit') +
+             target_flags=target_flags, host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit') +
                            (('approval_grade_permit',) if grade_gate else ()))
 
 
-def start_grade(antt, output):
+def start_grade(antt, output, target_flags=()):
     report = preflight.inspect(antt.absolute(), output.absolute())
     if report['failures']:
         raise RuntimeError('\n'.join(f"{item['check']}: {item['detail']}" for item in report['failures']))
@@ -36,8 +43,8 @@ def start_grade(antt, output):
     subprocess.run([sys.executable, '-I', '-B', str(source / 'test.py'), str(antt.resolve()),
                     str(output / 'emit'), '--emit-approval-grade'], check=True)
     web = output / 'web'
-    build(output / 'emit/approval_grade/generated.s', web, grade_gate=True)
-    pipeline.run(web, 'video-link', ['/usr/bin/xcrun', 'swiftc', '-parse-as-library',
+    build(output / 'emit/approval_grade/generated.s', web, grade_gate=True, target_flags=target_flags)
+    pipeline.run(web, 'video-link', ['/usr/bin/xcrun', 'swiftc', *target_flags, '-parse-as-library',
                  '-module-cache-path', str(web / 'video-cache'), str(source / 'education_synthetic_video.swift'),
                  '-o', 'synthetic-video'], timeout=90)
     media = web / 'silent.mp4'
@@ -149,6 +156,9 @@ if __name__ == '__main__':
     builder.add_argument('assembly', type=Path)
     builder.add_argument('output', type=Path)
     builder.add_argument('--grade-gate', action='store_true', help='opt in to independent synthetic teacher purpose and grade recording')
+    for command in (starter, builder):
+        command.add_argument('--macos-deployment-target', metavar='MAJOR.MINOR', type=deployment_flags,
+                             dest='target_flags', default=(), help='set the arm64 macOS target (e.g. 13.0)')
     runner = commands.add_parser('serve')
     runner.add_argument('host', type=Path)
     runner.add_argument('--port', type=int, default=8765)
@@ -159,10 +169,10 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.command == 'start-grade':
         try:
-            start_grade(args.antt, args.output)
+            start_grade(args.antt, args.output, args.target_flags)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             sys.exit(f'start-grade failed: {error}')
     elif args.command == 'build':
-        build(args.assembly, args.output, args.grade_gate)
+        build(args.assembly, args.output, args.grade_gate, args.target_flags)
     else:
         serve(args.host, args.port, args.synthetic_media, args.queue_store)

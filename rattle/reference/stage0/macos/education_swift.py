@@ -17,7 +17,7 @@ def sha256(path):
 
 def run_host(assembly, output, host='education_swift.swift',
              expected='same-process cases=6 passed', extra_sources=(), swift_flags=(),
-             static_library=False, host_args=(), extra_exports=()):
+             static_library=False, host_args=(), extra_exports=(), target_flags=()):
     assembly = Path(assembly).resolve()
     output = Path(output).resolve()
     source = Path(__file__).resolve().parent
@@ -27,7 +27,8 @@ def run_host(assembly, output, host='education_swift.swift',
     os.environ['TMPDIR'] = str(output)
     pipeline.run(output, 'swift-version', ['/usr/bin/xcrun', 'swiftc', '--version'])
     # Assemble the existing export unchanged; do not invoke AnTT or regenerate it.
-    pipeline.run(output, 'assemble', ['/usr/bin/clang', '-arch', 'arm64', '-c',
+    clang_target = target_flags or ('-arch', 'arm64')
+    pipeline.run(output, 'assemble', ['/usr/bin/clang', *clang_target, '-c',
                  str(assembly), '-o', 'education.o'], timeout=30)
     fmt = pipeline.run(output, 'object-format', ['/usr/bin/file', 'education.o'])
     pipeline.require('Mach-O 64-bit object arm64' in fmt, 'wrong object format')
@@ -53,7 +54,7 @@ def run_host(assembly, output, host='education_swift.swift',
         pipeline.require(not undefined.strip(), 'unexpected object dependencies')
         link_input = 'libeducation.a'
     pipeline.run(output, 'swift-link', ['/usr/bin/xcrun', 'swiftc',
-                 *swift_flags,
+                 *target_flags, *swift_flags,
                  '-module-cache-path', str(output / 'module-cache'),
                  '-import-objc-header', str(source / 'education.h'),
                  str(source / host), *(str(source / name) for name in extra_sources),

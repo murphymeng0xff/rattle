@@ -119,6 +119,14 @@ tabs. Submit the algebra sample, record educational purpose and suitable grade,
 then approve. Ctrl-C stops the server and host. The output retains `preflight.json`,
 `emit/` and `web/` (including build logs and `summary.json`) for inspection.
 
+Optionally append `--macos-deployment-target 13.0` to `start-grade` or
+`education_web.py build`. Use `MAJOR.MINOR` (11.0 or later) supported by the
+installed toolchain and the APIs in use. The example passes `-target
+arm64-apple-macosx13.0` to clang for `education.o` and swiftc for the web host
+and, with `start-grade`, the synthetic video generator. Omit the option to keep
+the compiler defaults. Inspect `minos` with `xcrun vtool -show-build` on each
+output. A deployment marker does not establish runtime compatibility on that OS.
+
 ### Explicit offline preflight
 
 From the repository root, with an **existing** native AnTT executable and a
