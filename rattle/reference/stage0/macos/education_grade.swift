@@ -11,6 +11,7 @@ extension ApprovalDemo {
     }
 }
 
+#if !GRADE_WEB
 @main struct GradeFixtureChecks {
     static func main() {
         var checks = 0
@@ -63,3 +64,4 @@ extension ApprovalDemo {
         print("synthetic grade checks=\(checks) passed")
     }
 }
+#endif

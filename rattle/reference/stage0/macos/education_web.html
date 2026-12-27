@@ -12,7 +12,9 @@ body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;backgro
 <section><h2>2 · 请求队列</h2><p>每项的建议、批准与拒绝独立保留。学生选中项才可取得原生许可并播放；教师查看其他项不会改变学生的播放选择。</p>
 <p id="pending" data-role="teacher"></p>
 <label><span id="target-label">学生选中请求</span><select id="target"></select></label><ul id="queue" aria-label="请求审批状态列表"></ul>
-<div data-role="teacher"><p>先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。</p><button data-action="suggest">生成离线建议</button><button data-action="approve">合成教师批准</button><button data-action="reject">合成教师拒绝</button><button data-action="revoke">撤销当前批准</button></div>
+<div data-role="teacher"><p id="teacher-guidance">先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。</p><button id="suggest" data-action="suggest">生成离线建议</button>
+<div id="grade-controls" hidden><fieldset><legend>教师独立记录用途（首次明确记录生效）</legend><button data-action="purpose-educational">记录教育用途</button><button data-action="purpose-noneducational">记录非教育用途</button><button data-action="purpose-unknown">记录用途未知</button></fieldset><fieldset><legend>教师独立记录当前请求的年级适宜性</legend><button data-action="grade-suitable">记录明确适宜</button><button data-action="grade-unsuitable">记录不适宜</button><button data-action="grade-unknown">记录适宜性未知</button></fieldset><p>以上仅为合成夹具记录，既非真实教师认证，也非来自参考标签的政策；记录适宜性不代表批准。</p></div>
+<button data-action="approve">合成教师批准</button><button data-action="reject">合成教师拒绝</button><button data-action="revoke">撤销当前批准</button></div>
 <button data-action="permit" data-role="student">检查播放许可</button></section>
 <section aria-live="polite"><h2 id="detail-title">3 · 当前请求状态</h2><dl id="state"></dl><p id="permit">无模拟许可</p><p id="event"></p></section>
 <section data-role="student"><h2>4 · 无音轨合成播放</h2><p>当前原生许可成立后才加载媒体。切换、撤销或错误会暂停并清除旧播放状态。</p><video id="video" aria-label="原创无音轨移动色块测试视频" preload="none" muted playsinline controls></video><p id="playback" role="status">尚未加载媒体</p></section>
@@ -24,16 +26,20 @@ function stopMedia(){const v=$('video');v.pause();if(v.hasAttribute('src')||v.cu
 async function syncMedia(s){let v=$('video');if(role!=='student'||!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
 function render(s){
   lastState=s;const rows=s.queue??[];
+  $('grade-controls').hidden=!s.grade_gate||role!=='teacher';$('suggest').hidden=!!s.grade_gate;
+  if(s.grade_gate)$('view-status').textContent=role==='student'?'学生视图：只读用途、年级和审批状态；选中项须通过四条件原生许可才播放。':'教师视图：分别记录合成用途和年级适宜性，再明确批准或拒绝；此视图不播放媒体。';
+  $('teacher-guidance').textContent=s.grade_gate?'分别记录用途与年级适宜性，再明确批准。用途允许、适宜性明确且审批有效时，学生选中项才可播放；首次明确用途和首次审批决定生效，撤销后需新请求。':'先生成离线建议，再明确批准或拒绝。首次审批决定生效，撤销后需提交新项。';
   if(role==='teacher'&&!rows.some(row=>row.request===review))review=(rows.find(row=>row.approval==='none')??rows[0])?.request??null;
   const selected=role==='teacher'?review:s.request;
   const shown=role==='teacher'?(rows.find(row=>row.request===review)??s):s;
   const signature=JSON.stringify([role,selected,rows]);
   if(signature!==queueSignature){queueSignature=signature;$('target').replaceChildren();$('queue').replaceChildren();
-    for(const row of rows){const text=`请求 ${row.number??row.request} · ${row.sample} · ${row.status} · ${row.approval}`;$('target').add(new Option(text,row.request));const li=document.createElement('li');li.textContent=(row.selected?'学生选中：':'')+(role==='teacher'&&row.request===review?'正在查看：':'')+text;$('queue').append(li);}
+    for(const row of rows){const text=`请求 ${row.number??row.request} · ${row.sample} · ${row.status} · ${row.approval}`+(s.grade_gate?` · 用途 ${row.purpose} · 年级 ${row.grade}`:'');$('target').add(new Option(text,row.request));const li=document.createElement('li');li.textContent=(row.selected?'学生选中：':'')+(role==='teacher'&&row.request===review?'正在查看：':'')+text;$('queue').append(li);}
   }
   if(selected!==null)$('target').value=selected;else $('target').selectedIndex=-1;
   $('pending').textContent=`待审批 ${rows.filter(row=>row.approval==='none').length} 项 / 共 ${rows.length} 项`;
   const details=[['请求',shown.request??'无'],['会话',shown.session??'无'],['样例',shown.sample??'无'],['状态',shown.status],['原生策略（0允许 / 1拒绝 / 3待定）',shown.policy_result??'无'],['审批结果',shown.approval],['建议依据',shown.evidence],['原生路径',s.native_path]];
+  if(s.grade_gate)details.splice(4,0,['独立用途记录',shown.purpose??'unknown'],['独立年级适宜性记录',shown.grade??'missing']);
   const detailSignature=JSON.stringify([role,details,shown.simulated_permit]);
   if(detailSignature!==stateSignature){stateSignature=detailSignature;$('state').replaceChildren();for(const [label,value] of details){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;$('state').append(dt,dd);}
     $('permit').textContent=shown.simulated_permit?'学生选中项：已生成模拟许可':'查看项：无模拟许可';$('permit').style.color=shown.simulated_permit?'#12633a':'#9c3325';

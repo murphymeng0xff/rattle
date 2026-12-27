@@ -9,6 +9,10 @@ struct ApprovalQueueEntry {
     let video: Video
     var decision = "none"
     var evidence = "none"
+    #if NATIVE_GRADE
+    var purpose = "unknown"
+    var grade: UInt8? = nil
+    #endif
     var request: Request { demo.replay.current!.request }
 }
 
@@ -52,10 +56,29 @@ struct ApprovalQueue {
         guard var entry = entries[key] else { return false }
         let accepted: Bool
         switch action {
+        #if NATIVE_GRADE
+        case "purpose-educational", "purpose-noneducational", "purpose-unknown":
+            if action == "purpose-unknown" {
+                accepted = entry.demo.replay.current?.completed == false
+            } else {
+                accepted = entry.demo.suggest(entry.request, purpose: action == "purpose-educational" ? 1 : 2)
+            }
+            if accepted {
+                entry.purpose = String(action.dropFirst(8))
+                entry.evidence = "explicit-synthetic-teacher-purpose-fixture"
+            }
+        case "grade-suitable", "grade-unsuitable", "grade-unknown":
+            entry.grade = action == "grade-suitable" ? 1 : (action == "grade-unsuitable" ? 0 : 2)
+            accepted = true
+        #endif
         case "suggest":
+            #if NATIVE_GRADE
+            throw CLIError.invalid("record purpose and grade independently in this optional fixture")
+            #else
             let result = try OfflineSyntheticRules().classify(entry.video)
             accepted = entry.demo.suggest(entry.request, purpose: result.purpose)
             if accepted { entry.evidence = result.evidence ?? "none" }
+            #endif
         case "approve", "reject":
             accepted = entry.demo.trustedFixtureTeacher(entry.request, decision: action == "approve" ? .approve : .reject)
             if accepted { entry.decision = action == "approve" ? "approved" : "rejected" }
@@ -73,15 +96,24 @@ struct ApprovalQueue {
         // the native gate. Unselected media URLs cannot consume another row's
         // approval; selected rows still traverse the original native path.
         guard selected == key, let entry = entries[key] else { return false }
+        #if NATIVE_GRADE
+        return entry.demo.simulatedPermit(for: entry.request, gradeSuitable: entry.grade) != nil
+        #else
         return entry.demo.simulatedPermit(for: entry.request) != nil
+        #endif
     }
 
     func snapshot(_ key: String) -> [String: Any] {
         let entry = entries[key]!, current = entry.demo.replay.current!
-        return ["request": key, "number": String(entry.request.number), "session": String(entry.request.session),
+        var state: [String: Any] = ["request": key, "number": String(entry.request.number), "session": String(entry.request.session),
                 "sample": entry.video.title, "status": current.completed ? "classified" : "pending",
                 "policy_result": Int(current.result), "approval": entry.decision,
                 "evidence": entry.evidence, "simulated_permit": permit(key), "selected": selected == key]
+        #if NATIVE_GRADE
+        state["purpose"] = entry.purpose
+        state["grade"] = entry.grade.map { $0 == 1 ? "suitable" : ($0 == 0 ? "unsuitable" : "unknown") } ?? "missing"
+        #endif
+        return state
     }
 }
 
@@ -133,6 +165,11 @@ struct ApprovalQueue {
                     accepted = true
                 case "select": accepted = queue.select(target)
                 case "suggest", "approve", "reject", "revoke": accepted = try queue.apply(action, to: target)
+                #if NATIVE_GRADE
+                case "purpose-educational", "purpose-noneducational", "purpose-unknown",
+                     "grade-suitable", "grade-unsuitable", "grade-unknown":
+                    accepted = try queue.apply(action, to: target)
+                #endif
                 case "permit": accepted = queue.permit(target)
                 default: throw CLIError.invalid("unknown event")
                 }
@@ -146,6 +183,10 @@ struct ApprovalQueue {
                     "queue": queue.order.map { queue.snapshot($0) },
                     "native_path": "education → replay_matches → approval_permit",
                     "real_playback": false, "production_authentication": false], uniquingKeysWith: { _, new in new })
+                #if NATIVE_GRADE
+                output["grade_gate"] = true
+                output["native_path"] = "education → replay_matches → approval_permit → approval_grade_permit"
+                #endif
                 emit(output)
             } catch { emit(["error": String(describing: error)]) }
         }

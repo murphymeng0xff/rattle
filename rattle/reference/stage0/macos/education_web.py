@@ -12,13 +12,16 @@ from education_swift import run_host
 import test as pipeline
 
 
-def build(assembly, output):
+def build(assembly, output, grade_gate=False):
+    grade_flags = ('-DGRADE_WEB', '-DNATIVE_GRADE', '-Xcc', '-DNATIVE_GRADE') if grade_gate else ()
     run_host(assembly, output, 'education_web.swift', 'native web host ready',
-             extra_sources=('education_cli.swift', 'education_replay.swift', 'education_approval.swift'),
+             extra_sources=('education_cli.swift', 'education_replay.swift', 'education_approval.swift') +
+                           (('education_grade.swift',) if grade_gate else ()),
              swift_flags=('-parse-as-library', '-DAPPROVAL_DEMO', '-DCONCURRENT_REPLAY',
                           '-DAPPROVAL_WEB', '-DNATIVE_REPLAY', '-Xcc', '-DNATIVE_REPLAY',
-                          '-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL'),
-             host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit'))
+                           '-DNATIVE_APPROVAL', '-Xcc', '-DNATIVE_APPROVAL') + grade_flags,
+             host_args=('--self-test',), extra_exports=('replay_matches', 'approval_permit') +
+                           (('approval_grade_permit',) if grade_gate else ()))
 
 
 def serve(host, port, synthetic_media=None, queue_store=None):
@@ -121,6 +124,7 @@ if __name__ == '__main__':
     builder = commands.add_parser('build')
     builder.add_argument('assembly', type=Path)
     builder.add_argument('output', type=Path)
+    builder.add_argument('--grade-gate', action='store_true', help='opt in to independent synthetic teacher purpose and grade recording')
     runner = commands.add_parser('serve')
     runner.add_argument('host', type=Path)
     runner.add_argument('--port', type=int, default=8765)
@@ -130,6 +134,6 @@ if __name__ == '__main__':
                         help='explicit local opt-in: store only ordered synthetic titles/descriptions')
     args = parser.parse_args()
     if args.command == 'build':
-        build(args.assembly, args.output)
+        build(args.assembly, args.output, args.grade_gate)
     else:
         serve(args.host, args.port, args.synthetic_media, args.queue_store)
