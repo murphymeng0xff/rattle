@@ -107,6 +107,7 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
         exited = False
         reason = None
         decided = None
+        events = []
         try:
             with closing(select.kqueue()) as queue:
                 exited = not watch_exit(queue, proc.pid)
@@ -119,8 +120,6 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     if queue.control(None, 1, min(remaining, 0.5)):
                         exited = True
                         break
-                    # Drivers like swiftc own jobs in other process groups. Let
-                    # them reap those jobs within the existing stage limits.
                     check_lid(drain=drain)
                     rss = sp.run(['/bin/ps', '-o', 'rss=', '-p', str(proc.pid)],
                                  capture_output=True, timeout=2).stdout.strip()
@@ -128,6 +127,25 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     if peak > 4 * 1024**2:
                         decided = time.monotonic()
                         raise RuntimeError(tag + ' exceeded 4 GiB RSS')
+                    if drain and stop_requested:
+                        # swiftc owns jobs in other groups. Signal only our unreaped
+                        # driver; Popen.send_signal can poll and unpin its PGID.
+                        try:
+                            os.kill(proc.pid, signal.SIGINT)
+                        except ProcessLookupError:
+                            exited = True
+                            break
+                        now = time.monotonic()
+                        events.append((now, 'sent SIGINT to Swift driver'))
+                        grace = min(1.0, max(0, start + timeout - now))
+                        if queue.control(None, 1, grace):
+                            exited = True
+                            break
+                        decided = time.monotonic()
+                        events.append((decided, 'Swift driver wait timed out; cross-group cleanup unconfirmed'))
+                        if decided >= start + timeout:
+                            raise RuntimeError(tag + ' timed out')
+                        raise SystemExit(128 + signal.SIGTERM)
         except (RuntimeError, SystemExit) as error:
             reason = 'external stop (SIGTERM)' if isinstance(error, SystemExit) else str(error)
             raise
@@ -142,7 +160,6 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
             status = proc.wait()
             (directory / (tag + '.exit')).write_text(f'{status}\n')
             # A stop can precede a limit while draining, or arrive during cleanup.
-            events = []
             if stop_time is not None:
                 events.append((stop_time, 'SIGTERM requested'))
             if reason and finished - start >= timeout:

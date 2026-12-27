@@ -88,10 +88,31 @@ class RunTest(unittest.TestCase):
 
     def test_timeout_while_draining(self):
         with self.stop_during(pipeline, 'watch_exit'), self.assertRaisesRegex(RuntimeError, 'job timed out'):
-            self.job('sleep 3 & echo $!; wait', timeout=0.8, drain=True)
+            self.job("trap '' INT; sleep 3 & echo $!; wait", timeout=0.8, drain=True)
         self.check_cleanup(-9)
         log = self.log()
         self.assertLess(log.index('SIGTERM requested'), log.index('stage outcome: job timed out'))
+        self.assertIn('cross-group cleanup unconfirmed', log)
+
+    def test_driver_interrupt(self):
+        with self.stop_during(pipeline, 'watch_exit'), self.assertRaises(SystemExit) as stop:
+            self.job("trap 'exit 42' INT; sleep 3 & echo $!; wait", drain=True)
+        self.assertEqual(stop.exception.code, 143)
+        self.check_cleanup(42)
+        log = self.log()
+        self.assertLess(log.index('SIGTERM requested'), log.index('sent SIGINT'))
+        self.assertLess(log.index('sent SIGINT'), log.index('stage outcome: child exited with status 42'))
+        self.assertNotIn('unconfirmed', log)
+
+    def test_unresponsive_driver(self):
+        with self.stop_during(pipeline, 'watch_exit'), self.assertRaises(SystemExit) as stop:
+            self.job("trap '' INT; sleep 4 & echo $!; wait", drain=True)
+        self.assertEqual(stop.exception.code, 143)
+        self.check_cleanup(-9)
+        log = self.log()
+        self.assertEqual(log.count('sent SIGINT'), 1)
+        self.assertIn('Swift driver wait timed out; cross-group cleanup unconfirmed', log)
+        self.assertIn('stage outcome: external stop (SIGTERM)', log)
 
     def test_stop_with_successful_drain(self):
         with self.stop_during(pipeline, 'watch_exit'), self.assertRaises(SystemExit) as stop:
