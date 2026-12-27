@@ -1517,6 +1517,48 @@ The host remains responsible for authenticating and associating all four inputs
 with the request. This pure MIR result excludes source lowering and reinsertion,
 Swift, FFI, devices and machine code.
 
+### Compare two offline approval-grade builds
+
+Run from a clean repository root at `f32ce54d9f7480af6eeeba050e742a72b5ceb73d`
+with the pinned Git objects already local. Set `ANTT` to the existing arm64
+executable and `SCRATCH` to a writable directory outside the checkout. The loop
+builds twice in sequence, with fresh outputs and separate Swift module caches.
+It links the grade-enabled [web host](education_web.py) directly without
+starting a server.
+
+```sh
+(
+  set -eu
+  src=rattle/reference/stage0/macos
+  root=$(mktemp -d "${SCRATCH:?}/approval-repro.XXXXXX")
+  for run in first second; do
+    out="$root/$run"
+    /usr/bin/python3 -I -B "$src/test.py" "$ANTT" "$out" --emit-approval-grade
+    /usr/bin/clang -arch arm64 -c "$out/approval_grade/generated.s" -o "$out/education.o"
+    /usr/bin/nm -gUj "$out/education.o"
+    /usr/bin/xcrun swiftc -parse-as-library -DAPPROVAL_DEMO -DCONCURRENT_REPLAY \
+      -DAPPROVAL_WEB -DNATIVE_REPLAY -Xcc -DNATIVE_REPLAY \
+      -DNATIVE_APPROVAL -Xcc -DNATIVE_APPROVAL -DGRADE_WEB \
+      -DNATIVE_GRADE -Xcc -DNATIVE_GRADE -module-cache-path "$out/module-cache" \
+      -import-objc-header "$src/education.h" "$src/education_web.swift" \
+      "$src/education_cli.swift" "$src/education_replay.swift" \
+      "$src/education_approval.swift" "$src/education_grade.swift" \
+      "$out/education.o" -o "$out/education-swift"
+  done
+  for file in approval_grade/generated.s education.o education-swift; do
+    shasum -a 256 "$root/first/$file" "$root/second/$file"
+    cmp "$root/first/$file" "$root/second/$file"
+  done
+)
+```
+
+All three pairs had matching SHA-256 digests. Both objects defined exactly four
+external symbols: `_education`, `_replay_matches`, `_approval_permit` and
+`_approval_grade_permit`. This result is limited to identical sources and inputs
+on the same Mac with the same arm64 AnTT binary and Apple Swift 6.4. It does not
+establish reproducibility across machines or toolchain versions, or for rebuilding
+AnTT itself.
+
 ### Loopback synthetic approval page
 
 Baseline: `50685052da4fdbc6aae7aaf44fe2b70d1643d35f`.
