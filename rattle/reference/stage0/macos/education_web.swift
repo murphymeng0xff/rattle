@@ -68,7 +68,11 @@ struct ApprovalQueue {
                 entry.evidence = "explicit-synthetic-teacher-purpose-fixture"
             }
         case "grade-suitable", "grade-unsuitable", "grade-unknown":
-            entry.grade = action == "grade-suitable" ? 1 : (action == "grade-unsuitable" ? 0 : 2)
+            let grade: UInt8 = action == "grade-suitable" ? 1 : (action == "grade-unsuitable" ? 0 : 2)
+            if entry.grade != grade && entry.demo.invalidateGradeApproval(entry.request) {
+                entry.decision = "none"
+            }
+            entry.grade = grade
             accepted = true
         #endif
         case "suggest":

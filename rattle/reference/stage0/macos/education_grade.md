@@ -120,9 +120,12 @@ purpose (`educational`, `noneducational`, `unknown`) and grade suitability
 (`suitable`, `unsuitable`, `unknown`). Missing grade remains distinct in status.
 The first completed purpose record uses existing replay completion rules;
 unknown leaves classification pending. Grade can be revised for its exact queue
-request, including withdrawing suitability after approval. A separate explicit
-approve/reject fixture event retains the existing first-decision and revocation
-rules. Student views display these records without teacher controls.
+request, including withdrawing suitability after approval. An actual grade value
+change clears an existing approval and needs a new explicit approval for the
+current assessment; restoring suitability alone cannot restore permission.
+Recording the same grade value is not a change. Rejection and revocation remain
+final for this request. Student views display these records without teacher
+controls.
 
 The selected entry calls `simulatedPermit(for:gradeSuitable:)`; only completed
 native purpose allow, matching request, explicit fixture approval and exactly
@@ -211,3 +214,83 @@ used existing tools, synthetic fixture records and an original silent clip only:
 no extra proof, external API, real account/student/device/video, installation,
 cryptanalysis or vulnerability reproduction was involved. Reference annotations
 and questionnaire answers remain separate; neither becomes policy or approval.
+
+## Grade reassessment invalidates previous approval
+
+Follow-up baseline: personal fork `1fe929e59fdf0a8d0a47664da5772f6633dc59f7`.
+On 2026-12-27 the configured model was `openai/gpt-6.1-sol` and measured initial
+`AppleClamshellState` was `No`. Work used an independent authorized scratch
+worktree `grade-reassess-54ca` and only the new loopback port 8773.
+
+Targeted review found existing `ApprovalDemo.retry()` already clears approval
+and classification, and existing revoke tests keep revocation final. The web
+queue has **no purpose reassessment or retry entry point**: the first completed
+purpose wins. A later purpose button is rejected and leaves the original purpose
+and permit unchanged. To revise completed purpose, submit a new synthetic row;
+this follow-up does not add a new purpose editing workflow.
+
+Normal teacher-button checks on the unmodified baseline found a distinct grade
+problem: changing an approved row from suitable to unknown/unsuitable stopped
+media, but kept `approval=approved`. Changing it back to suitable automatically
+played without a new explicit approval. The historical 43-check optional HTTP
+test also expected this older behavior. The baseline browser evidence contains
+20 passing observations, including both instances of this confirmed problem.
+
+The minimal host correction is confined to `NATIVE_GRADE`: when the stored
+normalized grade value actually changes, an existing approval is cleared using
+the existing matching request, and the queue shows `approval=none`. Current
+purpose, identity and content stay attached to the same row. Only a new explicit
+fixture approval can permit it again. Rejection/revocation are not cleared, so
+changing grades cannot reopen a final negative decision. The pure four-condition
+Rattle export is unchanged. Default three-condition builds exclude the new
+approval-clearing method and retain the original flow. Teacher guidance now
+explains the changed-grade/new-approval requirement.
+
+### Actual focused acceptance
+
+* `education_grade_web_test.py` now passes **62 HTTP checks**, including approval
+  invalidation on missing/unknown/unsuitable-to-suitable transitions, no permit
+  until explicit reapproval, same-value recording, final rejection/revocation,
+  old IDs and native media responses. Its ephemeral listener was released.
+* The fixed optional host passed **22 browser observations** using the existing
+  native teacher buttons on a separate isolated profile: unknown and unsuitable
+  both removed approval, stopped playback and cleared src; changing back to
+  suitable remained stopped with no permit; new explicit approval produced
+  actual decoded playback (currentTime 1.2304 and 1.2847 seconds on the two
+  renewed starts). Existing completed-purpose edits were visibly rejected.
+* A shared-host source file was touched, so the unchanged ordinary HTTP suite
+  was run as a targeted default-path regression: **67 checks passed**, including
+  native media behavior and listener cleanup. Other existing retry, restart and
+  pure gate suites were reviewed rather than repeated.
+* Both optional and ordinary builds checked arm64 Mach-O formats, linked native
+  definitions and direct `bl` calls before `arch -arm64` execution. The four-export
+  assembly remains SHA-256
+  `4e1c6e36b3e7dee2e5aaf9876e4d59bf1c4abb7c69c4da94b13be3b7f781e5bb`;
+  fixed optional host SHA-256 is
+  `afa4e749c772d6c8187095ed8fdb1e7ac785d190fb581556f98fabcd8d3f1786`.
+
+Build and reproduce the HTTP acceptance from the repository root with a fresh
+output under the existing authorized scratch parent:
+
+```sh
+src=rattle/reference/stage0/macos
+ASM="$SCRATCH/grade-mir-83e9-emit/approval_grade/generated.s"
+/usr/bin/python3 -I -B "$src/education_web.py" build "$ASM" "$SCRATCH/grade-reassess-new" --grade-gate
+/usr/bin/python3 -I -B "$src/education_grade_web_test.py" "$SCRATCH/grade-reassess-new/education-swift" "$SCRATCH/grade-web-0ef4-build/silent.mp4"
+```
+
+Before/after browser commands, HTTP/native states and cleanup observations are
+retained in `grade-reassess-54ca-before/browser-evidence.json` and
+`grade-reassess-54ca-after/browser-evidence.json`; the focused browser runner is
+`$SCRATCH/grade-reassess-54ca-browser.py`. Both test servers, their Swift children,
+the new tabs and their isolated profiles were cleaned up, and port 8773 was
+released. All original 8765–8771 preview queue/request/approval/permit/status
+values matched before and after each run; their tabs and servers were untouched.
+
+The 500 ms polling limitation remains: this checks stopping/clearing media on
+the next state poll, not instantaneous removal of already buffered bytes. Only
+normal synthetic teacher operations and the existing original silent test clip
+were used; no real identity/content truth, authentication, extra proof, external
+API, installation, device access, cryptanalysis or vulnerability reproduction
+is involved. The current assessment has only the existing normalized grade
+label; no new rationale/version editing UI is introduced.

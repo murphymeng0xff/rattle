@@ -50,14 +50,23 @@ def main():
         check(event('approve', a)['accepted'])
         blocked(a)  # Missing grade despite explicit approval and educational purpose.
         for action in ('grade-unknown', 'grade-unsuitable'):
-            check(event(action, a)['accepted'])
+            changed = event(action, a)
+            check(changed['accepted'] and changed['approval'] == 'none')
+            check(event('approve', a)['accepted'])
             blocked(a)
-        check(event('grade-suitable', a)['simulated_permit'])
+        suitable = event('grade-suitable', a)
+        check(suitable['approval'] == 'none' and not suitable['simulated_permit'])
+        blocked(a)
+        check(event('approve', a)['simulated_permit'])
+        check(event('grade-suitable', a)['simulated_permit'])  # Same value is not a changed assessment.
         with urlopen(url + '/media/' + a, timeout=5) as response:
             check(response.status == 200 and response.read() == media.read_bytes())
-        check(event('grade-unknown', a)['grade'] == 'unknown')
+        unknown = event('grade-unknown', a)
+        check(unknown['grade'] == 'unknown' and unknown['approval'] == 'none')
         blocked(a)
-        check(event('grade-suitable', a)['simulated_permit'])
+        check(not event('grade-suitable', a)['simulated_permit'])
+        blocked(a)
+        check(event('approve', a)['simulated_permit'])
         b = event('submit')['request']
         blocked(a)  # Original approval is retained but cannot permit a selected new row.
         blocked(b)
@@ -71,11 +80,21 @@ def main():
         check(event('select', a)['simulated_permit'])
         check(event('revoke', a)['accepted'])
         blocked(a)
+        check(event('grade-unknown', a)['approval'] == 'revoked')
+        check(event('grade-suitable', a)['approval'] == 'revoked')
         check(not event('approve', a)['accepted'])
         check(not event('approve', 'previous-run-request')['accepted'])
         check(not event('grade-suitable', 'previous-run-request')['accepted'])
         check(not event('purpose-educational', 'previous-run-request')['accepted'])
         blocked(a)
+        c = event('submit')['request']
+        check(event('purpose-educational', c)['accepted'])
+        check(event('grade-suitable', c)['accepted'])
+        check(event('reject', c)['accepted'])
+        check(event('grade-unknown', c)['approval'] == 'rejected')
+        check(event('grade-suitable', c)['approval'] == 'rejected')
+        check(not event('approve', c)['accepted'])
+        blocked(c)
     finally:
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)

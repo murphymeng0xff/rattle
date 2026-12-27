@@ -47,6 +47,17 @@ struct ApprovalDemo {
         return true
     }
 
+    #if NATIVE_GRADE
+    // A changed grade assessment needs a new explicit fixture approval.
+    // Rejection/revocation remain final; only an existing approval is cleared.
+    mutating func invalidateGradeApproval(_ request: Request) -> Bool {
+        guard let current = replay.current, current.request.matches(request),
+              teacherDecision == .approve else { return false }
+        teacherDecision = nil
+        return true
+    }
+    #endif
+
     func simulatedPermit(for request: Request) -> SimulatedPlaybackPermit? {
         #if NATIVE_APPROVAL
         // Absent playback maps to three absent conditions, never an allow code.
