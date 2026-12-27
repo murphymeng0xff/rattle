@@ -1677,6 +1677,14 @@ on the same Mac with the same arm64 AnTT binary and Apple Swift 6.4. It does not
 establish reproducibility across machines or toolchain versions, or for rebuilding
 AnTT itself.
 
+A separate check at `be8b188296c8299c4c7ae71c94fe829c7f412b01` used two
+independent checkouts at different absolute paths and a third isolated checkout
+with spaces in both the source and output paths. Across all three builds, the
+generated assembly, object file and web host executable each had a consistent
+SHA-256 digest. The web host passed its self-test in all three builds. This
+result applies only to the Mac tested with its local arm64 AnTT binary and
+Apple Swift 6.4.
+
 ### Loopback synthetic approval page
 
 Baseline: `50685052da4fdbc6aae7aaf44fe2b70d1643d35f`.
