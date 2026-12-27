@@ -1560,6 +1560,18 @@ Host and Origin checks reject nonlocal browser requests; events require bounded
 JSON input. These checks do not establish teacher identity: approve/reject
 buttons are explicitly synthetic trusted-fixture events, not authentication.
 
+For a background preview, a shell without job control can start Python with
+`SIGINT` ignored. Save the Python PID in the same shell and use `SIGTERM`
+when finished. Closing Python's pipes lets the idle Swift host read EOF.
+
+```sh
+/usr/bin/python3 -I -B "$src/education_web.py" serve "$WEB_OUT/education-swift" --port 0 &
+preview_pid=$!
+# After using the printed URL, stop this preview in the same shell:
+kill -TERM "$preview_pid"
+wait "$preview_pid"  # Status 143 is expected for SIGTERM in sh and zsh on macOS.
+```
+
 Validation on 2026-12-26 used configured model `openai/gpt-6.1-sol`, initial
 AppleClamshellState `No`, existing Apple compiler tools and Python. No compiler
 source build, proof command, installation or cryptanalysis was run. The reused
