@@ -29,6 +29,8 @@ INTEGER_CHECKS = {
     'checked_u64_shr': ('calls', 180),
 }
 INTEGER_EXPORTS = (*INTEGER_CHECKS, 'u64_shr_valid')
+NESTED = {'nested_chain': 'NestedChainMir', 'nested_write': 'NestedWriteMir',
+          'nested_conditional': 'NestedConditionalMir', 'nested_two': 'NestedTwoMir'}
 SIXTEEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 61]
 THIRTY_TWO = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
@@ -86,13 +88,18 @@ def request_stop(signum, frame):
     stop_requested = True
 
 
+class RunInterrupted(RuntimeError):
+    pass
+
+
 def check_lid(*, drain=False):
     if stop_requested and not drain:
         raise SystemExit(128 + signal.SIGTERM)
     info = sp.check_output(['/usr/sbin/ioreg', '-r', '-k', 'AppleClamshellState', '-d', '1'],
                            text=True, timeout=2)
     state = re.findall(r'"AppleClamshellState" = (\S+)', info)
-    require(state == ['No'], f'lid closed or unknown: {state}')
+    if state != ['No']:
+        raise RunInterrupted(f'lid closed or unknown: {state}')
 
 
 def watch_exit(queue, pid):
@@ -104,6 +111,10 @@ def watch_exit(queue, pid):
     except ProcessLookupError:
         return False  # Already exited before registration.
     return True
+
+
+class CheckFailure(RuntimeError):
+    """A completed command or comparison failed, without interrupting the run."""
 
 
 def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
@@ -130,7 +141,7 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                         decided = now
                         if drain:
                             events.append((decided, 'Swift link timed out; cross-group cleanup unconfirmed'))
-                        raise RuntimeError(tag + ' timed out')
+                        raise RunInterrupted(tag + ' timed out')
                     if queue.control(None, 1, min(remaining, 0.5)):
                         exited = True
                         break
@@ -140,7 +151,7 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
                     peak = max(peak, int(rss or 0))
                     if peak > 4 * 1024**2:
                         decided = time.monotonic()
-                        raise RuntimeError(tag + ' exceeded 4 GiB RSS')
+                        raise RunInterrupted(tag + ' exceeded 4 GiB RSS')
                     if drain and stop_requested:
                         # swiftc owns jobs in other groups. Signal only our unreaped
                         # driver; Popen.send_signal can poll and unpin its PGID.
@@ -186,7 +197,10 @@ def run(directory, tag, args, *, cwd=None, timeout=10, expected=0, drain=False):
             print('sampled peak KiB', peak, 'seconds', time.monotonic() - start, file=log)
             print(directory.name, tag, status, flush=True)
     check_lid()
-    require(status == expected, f'{tag}: expected {expected}, got {status}; see {directory}')
+    if status < 0 or (tag in ('Lower', 'Probe') and status == 3):
+        raise RunInterrupted(f'{tag}: child status {status}; see {directory}')
+    if status != expected:
+        raise CheckFailure(f'{tag}: expected {expected}, got {status}; see {directory}')
     return output.read_text().strip()
 
 
@@ -219,6 +233,8 @@ def frontend(front):
 
 
 def byte_list(data):
+    if not data:
+        return '[]'
     return '[ ' + ', '.join(map(str, data)) + ' ]'
 
 
@@ -335,17 +351,25 @@ value = (main_id seen, translate_batch seen app.count seen.count)
     return entry, definitions
 
 
-def probe(apple, nf, body, reject=False):
-    lib = apple / 'src/Lib.antt'
-    lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Probe\n', 1))
-    rendered = nf('Probe', apple, '''
+PROBE_IMPORTS = '''
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none
 from RattleApple.MachO use mac
 from RattleApple use lower_main, render_main
-''' + body)
+'''
+
+
+def register(apple, *modules):
+    lib = apple / 'src/Lib.antt'
+    declarations = ''.join(f'mod {name}\n' for name in modules)
+    lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\n' + declarations, 1))
+
+
+def probe(apple, nf, body, reject=False):
+    register(apple, 'Probe')
+    rendered = nf('Probe', apple, PROBE_IMPORTS + body)
     if reject:
         require(rendered in ('std.Option.none', 'none'), 'expected rejection; see Probe.out')
         return None
@@ -368,18 +392,21 @@ value = render_main mac mir
 ''', reject)
 
 
-def mir_probe(apple, nf, lowering, template):
-    # As in the pinned Apple build.sh, reinsert the normalized MIR verbatim.
-    lib = apple / 'src/Lib.antt'
-    lib.write_text(lib.read_text().replace('pub mod MachO\n', 'pub mod MachO\nmod Lower\n', 1))
-    lowered = nf('Lower', apple, f'''
+LOWER_IMPORTS = '''
 from Prim.Native.Nat use ℕ
 from RattleApple use lower_exports
 from RattleApple.MachO use mac
 from RattleReference.Encoding.BuiltIn use Definition
 from RattleReference.Prelude use Outcome, Text, accepted
 from std.List use List, [], ◌∷◌
-value : Outcome (List (Text × ℕ) × List Definition)
+'''
+LOWER_TYPE = 'Outcome (List (Text × ℕ) × List Definition)'
+
+
+def mir_probe(apple, nf, lowering, template):
+    # As in the pinned Apple build.sh, reinsert the normalized MIR verbatim.
+    register(apple, 'Lower')
+    lowered = nf('Lower', apple, LOWER_IMPORTS + f'''value : {LOWER_TYPE}
 value = {lowering}
 ''')
     require(lowered.startswith('accepted '), 'lowering failed; see Lower.out')
@@ -802,8 +829,10 @@ def check_integer(directory, case, generated):
         tag, count = INTEGER_CHECKS[case]
         expected = f'{case} {tag}={count} mismatches=0'
     result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
-    require(result == expected, result)
+    if result != expected:
+        raise CheckFailure(result)
     print(result)
+    return result
 
 
 def check_integers(args, antt, output):
@@ -840,6 +869,134 @@ def check_integers(args, antt, output):
     print(f'PASS {passed} integer checks: calls={calls} mismatches=0')
 
 
+def split_tuple(text, count):
+    """Split only outer commas, leaving normalized AnTT terms intact."""
+    require(text.startswith('(') and text.endswith(')'), 'expected tuple')
+    items, stack = [], []
+    pairs = {'(': ')', '[': ']', '{': '}'}
+    decoder = json.JSONDecoder()
+    start = i = 1
+    while i < len(text) - 1:
+        char = text[i]
+        if char == '"':
+            _, i = decoder.raw_decode(text, i)
+            continue
+        if char in pairs:
+            stack.append(pairs[char])
+        elif char in ')]}':
+            require(stack and stack[-1] == char, 'unmatched delimiter in tuple')
+            stack.pop()
+        elif char == ',' and not stack:
+            items.append(text[start:i].strip())
+            start = i + 1
+        i += 1
+    items.append(text[start:-1].strip())
+    require(not stack and len(items) == count and all(items), f'expected {count} nonempty tuple items')
+    return items
+
+
+def tuple_value(kind, terms):
+    return 'value : ' + ' × '.join([kind] * len(terms)) + '\nvalue = (' + ', '.join(terms) + ')\n'
+
+
+def nested_lower(apple, output, nf):
+    register(apple, 'Lower')
+    core = byte_list((apple / 'core.rt').read_bytes())
+    body = LOWER_IMPORTS
+    for case in NESTED:
+        directory = output / case
+        directory.mkdir()
+        source = Path(__file__).with_name(case + '.rt').read_bytes()
+        (directory / 'main.rt').write_bytes(source)
+        body += (f'abbrev {case} : {LOWER_TYPE}\n'
+                 f'{case} = lower_exports mac {core} [ ([], {byte_list(source)}) ]\n')
+    result = nf('Lower', apple, body + tuple_value(LOWER_TYPE, NESTED))
+    accepted = {}
+    for case, item in zip(NESTED, split_tuple(result, len(NESTED))):
+        (output / case / 'Lower.out').write_text(item + '\n')
+        if item.startswith(('refused ', 'RattleReference.Prelude.Actions.refused ')):
+            continue
+        require(item.startswith('accepted '), f'{case}: unexpected lowering result')
+        mir = item.removeprefix('accepted ')
+        split_tuple(mir, 2)
+        accepted[case] = mir
+    return accepted
+
+
+def nested_probe(apple, output, nf, accepted):
+    modules = [NESTED[case] for case in accepted]
+    register(apple, *modules, 'Probe')
+    body = 'from Prim.Native.String use String\nfrom std.Option use Option\n'
+    for case, mir in accepted.items():
+        name = NESTED[case]
+        template = Path(__file__).with_name(name + '.antt.in').read_text()
+        require(template.count('@MIR@') == template.count('\nvalue :') == 1, f'invalid template: {name}')
+        template = template.replace('\nvalue :', '\nabbrev pub value :')
+        (apple / 'src' / (name + '.antt')).write_text(PROBE_IMPORTS + template.replace('@MIR@', mir))
+        body += f'use RattleApple.{name} as {name}\n'
+    # Keep refused slots in place, without sending invalid MIR to another template.
+    terms = [name + '.value' if case in accepted else 'std.Option.none' for case, name in NESTED.items()]
+    result = nf('Probe', apple, body + tuple_value('Option (String × String)', terms))
+    assemblies = {}
+    for case, item in zip(NESTED, split_tuple(result, len(NESTED))):
+        (output / case / 'Probe.out').write_text(item + '\n')
+        if item == 'std.Option.none':
+            continue
+        require(case in accepted and item.startswith('std.Option.some '), f'{case}: unexpected probe result')
+        pair = split_tuple(item.removeprefix('std.Option.some '), 2)
+        require(all(field.startswith('"') for field in pair), f'{case}: expected two strings')
+        assemblies[case], _ = map(json.loads, pair)
+    return assemblies
+
+
+def check_nested(antt, output):
+    batch = output / 'batch'
+    passed = calls = 0
+    stage = 'setup'
+    try:
+        batch.mkdir()
+        commands = [shlex.join([sys.executable, '-I', str(Path(__file__).resolve()),
+                                '--check-' + case.replace('_', '-'), antt, str(output / ('retry-' + case))])
+                    for case in NESTED]
+        (batch / 'rerun.txt').write_text('\n'.join(commands) + '\n')
+        require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
+        apple = prepare_apple(batch, core=True, patch=True)
+        nf = evaluator(antt, batch)
+        stage = 'Lower'
+        accepted = nested_lower(apple, output, nf)
+        stage = 'Probe'
+        assemblies = nested_probe(apple, output, nf, accepted)
+        for case in NESTED:
+            check_lid()
+            directory = output / case
+            stage = f'C check {case}'
+            try:
+                if case not in accepted:
+                    raise CheckFailure('Lower refused')
+                if case not in assemblies:
+                    raise CheckFailure('Probe returned none')
+                (directory / 'generated.s').write_bytes(assemblies[case].encode())
+                result = check_integer(directory, 'nested' if case == 'nested_chain' else case, 'generated.s')
+            except CheckFailure as error:
+                print(f'FAIL {case}: {error}; logs: {directory}', file=sys.stderr, flush=True)
+                continue
+            calls += int(re.search(r'calls=(\d+)', result)[1])
+            passed += 1
+        check_lid()
+    except (RunInterrupted, SystemExit, KeyboardInterrupt, sp.TimeoutExpired) as error:
+        print(f'INTERRUPTED {stage}: {error}; logs: {output}', file=sys.stderr, flush=True)
+        if isinstance(error, (SystemExit, KeyboardInterrupt)):
+            raise
+        raise SystemExit(1) from None
+    except (RuntimeError, ValueError, OSError, sp.SubprocessError) as error:
+        print(f'FAIL stage {stage}: {error}; logs: {output}', file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
+    if passed != len(NESTED):
+        print(f'FAIL {passed}/{len(NESTED)} nested checks passed; logs: {output}', file=sys.stderr)
+        raise SystemExit(1)
+    print(f'PASS {passed} nested checks: calls={calls} mismatches=0')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
@@ -871,6 +1028,8 @@ def main(argv=None):
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
     examples.add_argument('--check-nested', dest='compare', action='store_const', const='nested',
                           help='compare outer and inner fields of a local nested struct with C')
+    examples.add_argument('--check-nested-batch', action='store_true',
+                          help='share lowering and MIR evaluation across four nested C checks')
     examples.add_argument('--check-nested-chain', dest='compare', action='store_const', const='nested_chain',
                           help='compare chained reads of local nested fields with C')
     examples.add_argument('--check-nested-write', dest='compare', action='store_const', const='nested_write',
@@ -904,7 +1063,7 @@ def main(argv=None):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args(argv)
-    if args.check_integers or args.check_integers_batch:
+    if args.check_integers or args.check_integers_batch or args.check_nested_batch:
         signal.signal(signal.SIGTERM, request_stop)
     mir_template = None
     if args.check_mir:
@@ -918,11 +1077,35 @@ def main(argv=None):
     for key in list(os.environ):
         if key.startswith('DYLD_'):
             del os.environ[key]
+    if args.check_nested_batch:
+        return check_nested(antt, output)
     if not args.example:
         require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
     if args.check_integers or args.check_integers_batch:
         return check_integers(args, antt, output)
     run_cases(args, antt, output, mir_template)
+
+
+def evaluator(antt, directory):
+    def nf(name, root, body):
+        module = f'src/{name}.antt'
+        (root / module).write_text(body)
+        return run(directory, name, [antt, 'nf', '--whole', '-j', '1', '--step-limit',
+                   '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
+                   module, 'value'], cwd=root, timeout=180)
+    return nf
+
+
+def prepare_apple(directory, *, core, patch):
+    back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
+                  *(['rattle/bootstrap/apple/core.rt'] if core else []),
+                  'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
+                  'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
+                  'rattle/compiler/backend/refinement/behavior'])
+    if patch:
+        run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
+            str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+    return back / 'rattle/bootstrap/apple'
 
 
 def run_cases(args, antt, output, mir_template):
@@ -969,52 +1152,38 @@ def run_cases(args, antt, output, mir_template):
         source = directory / 'main.rt'
         source.write_text(program)
 
-        def nf(name, root, body):
-            module = f'src/{name}.antt'
-            (root / module).write_text(body)
-            return run(directory, name, [antt, 'nf', '--whole', '-j', '1', '--step-limit',
-                       '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
-                       module, 'value'], cwd=root, timeout=180)
-
+        nf = evaluator(antt, directory)
         integer = args.check_integers_batch or bool(args.compare)
         example = args.example or args.check_education_index or args.check_education_modules or integer
-        back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
-                      *(['rattle/bootstrap/apple/core.rt'] if example or args.check_pick else []),
-                      'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
-                      'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
-                      'rattle/compiler/backend/refinement/behavior'])
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
-                         'mixed_two': 'MixedTwoMir', 'nested_chain': 'NestedChainMir',
-                         'nested_write': 'NestedWriteMir', 'nested_two': 'NestedTwoMir',
-                         'nested_conditional': 'NestedConditionalMir'}.get(case)
-        if not example or case == 'education_index' or storage_probe:
-            run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
-                str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
+                         'mixed_two': 'MixedTwoMir', **NESTED}.get(case)
+        apple = prepare_apple(directory, core=example or args.check_pick,
+                              patch=not example or case == 'education_index' or storage_probe)
         if example:
             modules = []
             if args.check_education_modules:
                 rule = directory / 'purpose.rt'
                 rule.write_bytes((sources / rule.name).read_bytes())
                 modules.append(rule)
-            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
+            assembly = render_example(apple, nf, source.read_bytes(), modules=modules,
                                       mir_template=storage_probe or mir_template,
                                       exports=integer or case in ('decision', 'education', 'education_index',
                                                                   'replay', 'approval', 'approval_grade'))
             if mir_template:
                 run(directory, mir_template, [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
-                    'src/Probe.antt'], cwd=back / 'rattle/bootstrap/apple', timeout=180)
+                    'src/Probe.antt'], cwd=apple, timeout=180)
             (directory / 'generated.s').write_bytes(assembly.encode())
             if args.compare:
                 check_integer(directory, 'nested' if case == 'nested_chain' else case, 'generated.s')
             continue
         if args.check_pick:
-            assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), exports=True)
+            assembly = render_example(apple, nf, source.read_bytes(), exports=True)
             check_pick(directory, assembly)
             return
         front = export(directory, 'front', BASE, ['rattle/reference/stage0/src', 'rattle/library/core/src/ops.rt'])
         entry, definitions = translate(front, nf, source.read_bytes(), case)
-        assembly = render(back / 'rattle/bootstrap/apple', nf, entry, definitions, expected is None)
+        assembly = render(apple, nf, entry, definitions, expected is None)
         if expected is not None:
             link_and_run(directory, assembly, expected)
         else:

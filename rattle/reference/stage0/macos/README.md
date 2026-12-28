@@ -323,6 +323,57 @@ exit depths and a broken unit join.
 values including `0xfedcba9876543210`. Expect
 `nested_conditional taken=12 skipped=3060 calls=6144 mismatches(u32,u64)=0,0`.
 
+## Batch the four patched nested checks
+
+```sh
+work=$(mktemp -d)
+driver=rattle/reference/stage0/macos/test.py
+/usr/bin/time -p /usr/bin/python3 -I "$driver" --check-nested-batch "$ANTT" "$work/batched"
+```
+
+Expect `PASS 4 nested checks: calls=11730 mismatches=0`. One patched Apple
+export (`ddc716f9`) serves two single-job `antt nf` calls. `Lower` evaluates
+four independent sources in order: chain, write, conditional, two. `Probe`
+evaluates each normalized MIR in its own `Nested*Mir.antt.in` module. The
+driver splits both tuples structurally, then links and runs four separate
+C comparisons (756, 1080, 6144 and 3750 calls). Chain uses `nested.c`.
+The unpatched `--check-nested` is separate.
+
+`batched/batch/` holds the shared stage outputs, stderr logs, exit codes and
+`rerun.txt` with individual commands. A failed stage or malformed tuple stops
+the batch before linking. A refused input (represented by a `none` placeholder
+in Probe), failed MIR probe or failed C comparison reports the case and lets
+the other checks finish. Any failure exits nonzero. Interruptions and limits
+stop the run without retries; SIGTERM exits 143.
+
+For a serial comparison, use the same `work`, `driver` and `ANTT`:
+
+```sh
+time (
+  set -e
+  for case in chain write conditional two; do
+    /usr/bin/python3 -I "$driver" "--check-nested-$case" "$ANTT" "$work/$case"
+  done
+)
+(
+  set -e
+  for case in chain write conditional two; do
+    case "$case" in
+      chain) summary=triples.out ;;
+      conditional) summary=conditional.out ;;
+      *) summary=writes.out ;;
+    esac
+    for file in main.rt Lower.out Probe.out generated.s "$summary"; do
+      cmp "$work/$case/nested_$case/$file" "$work/batched/nested_$case/$file"
+    done
+  done
+)
+```
+
+On one Apple Silicon Mac with debug AnTT and no cache, a fresh serial run
+took 73.56 s and a batch took 20.23 s. All four inputs, both stage results
+per case, assembly files and C summaries matched byte for byte.
+
 ## Check one local Mixed update
 
 ```sh
