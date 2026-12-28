@@ -2147,6 +2147,47 @@ stops only this preview and its native child. Synchronization remains
 cooperative polling, with the same already-delivered-byte limitations as the
 single-view prototype.
 
+### Reproduce unchanged approval polls
+
+Use the memory-only `serve` command above with the default host. Keep the
+student tab visible and inspect `POST /event` in the browser's Network panel.
+
+1. Reload `/#student`. The first `state` response is `200` with a full JSON
+   snapshot and `X-State-ID`. While idle, the page polls about every 500 ms
+   with that ID. The server still checks native state on every poll. If the
+   snapshot and ID match, it returns `204` with the same ID and no body. The
+   page skips rendering. Observe this with one tab before opening another.
+2. Submit the algebra sample. In `/#teacher`, select that request, generate the
+   offline suggestion and approve it. Wait for the student to receive a full
+   `200` snapshot with `simulated_permit: true` and start playback. Revoke the
+   approval. The next student poll returns another full `200` snapshot with
+   `approval: revoked` and `simulated_permit: false`; playback stops.
+3. Submit and approve a fresh algebra request. During playback, stop this
+   server with Ctrl-C. On a failed poll the page clears the ID, queue display,
+   simulated permit and media source. Restart the same command on the same
+   port. Without reloading, the tab fetches a full snapshot of the empty queue.
+   With [content persistence](#explicit-content-only-local-persistence) enabled
+   across both runs, entries instead return pending with fresh keys, no
+   selection and no approval or permit.
+
+From the repository root, set `DEFAULT_HOST` and `GRADE_HOST` to the existing
+`education-swift` executables built without and with `--grade-gate`, respectively,
+and `MEDIA` to the silent synthetic MP4. The recorded HTTP regressions passed
+67 default and 220 four-condition checks. The latter includes unchanged polls
+and a fresh snapshot after revocation.
+
+```sh
+src=rattle/reference/stage0/macos
+/usr/bin/python3 -I -B "$src/education_web_test.py" "$DEFAULT_HOST" "$MEDIA"
+/usr/bin/python3 -I -B "$src/education_grade_web_test.py" "$GRADE_HOST" "$MEDIA"
+```
+
+In separate local synthetic measurements, each idle queue was observed for
+20 seconds (40 polls). Total response body bytes fell from 84,680 to 0 for
+5 entries and from 1,361,120 to 0 for 100 entries. DOM mutation batches fell
+from 40 to 0 in both cases. These figures cover only response bodies and DOM
+mutations in those runs. Requests and response headers still use network traffic.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
