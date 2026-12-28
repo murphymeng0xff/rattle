@@ -231,6 +231,27 @@ both `int32_t` limits, their immediate neighbors, `-123456789`, `-1`, zero,
 linked `_widen`, `sxtw x1, w0` sign-extends the argument before `mov x0, x1`
 and `ret` return the 64-bit value.
 
+## Checked signed narrowing
+
+From the repository root with `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-narrow "$ANTT" "$work/results"
+/usr/bin/otool -tvV "$work/results/checked_narrow/compare" | grep -A21 '^_checked_narrow:'
+```
+
+`checked_narrow.rt` converts an `i64` to `i32` and back only when it fits.
+Otherwise it returns the distinct `i64` marker `2147483648`. The C reference
+expects the original input or `INT32_MAX + 1` computed in 64 bits. It checks
+both `i64` extremes, both `i32` limits and their immediate neighbors, and
+`-1`, `0` and `1` (seven accepted, four rejected). Success prints
+`checked_narrow values=11 mismatches=0`.
+
+In the linked `_checked_narrow`, check that both signed `b.lt` branches jump
+past `mov w1, w0; sxtw x0, w1; ret` to blocks returning `0x80000000` in `x0`.
+This is a functional regression for the pinned Apple backend, not a proof.
+
 ## Fixed stdout example
 
 [`stdout.rt`](stdout.rt) calls `core::darwin::write` once on fd 1. A full write

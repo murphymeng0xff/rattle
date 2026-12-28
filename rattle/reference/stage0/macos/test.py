@@ -752,6 +752,8 @@ def main(argv=None):
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-widen', dest='compare', action='store_const', const='widen',
                           help='compare signed i32 to i64 widening with C')
+    examples.add_argument('--check-narrow', dest='compare', action='store_const', const='checked_narrow',
+                          help='compare checked i64 to i32 narrowing with C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
@@ -849,7 +851,8 @@ def main(argv=None):
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
                                       mir_template=mir_template,
-                                      exports=case in ('i64_lt', 'widen', 'decision', 'education', 'education_index', 'replay', 'approval', 'approval_grade'))
+                                      exports=bool(args.compare) or case in ('decision', 'education', 'education_index',
+                                                                            'replay', 'approval', 'approval_grade'))
             if mir_template:
                 run(directory, mir_template, [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
@@ -859,7 +862,8 @@ def main(argv=None):
                 host = Path(__file__).resolve().with_name(case + '.c')
                 run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), 'generated.s',
                                         '-o', 'compare'], timeout=30)
-                tag, count = ('pairs', 81) if case == 'i64_lt' else ('values', 9)
+                tag, count = {'i64_lt': ('pairs', 81), 'widen': ('values', 9),
+                              'checked_narrow': ('values', 11)}[case]
                 result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
                 require(result == f'{case} {tag}={count} mismatches=0', result)
                 print(result)
