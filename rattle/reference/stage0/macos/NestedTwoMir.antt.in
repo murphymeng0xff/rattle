@@ -1,0 +1,73 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Ty, assign, block, constant, construct, copy, deref, exit, field_of,
+    generic, int, load, non_null, operand, return, skip, store, u8, u32, u64, unit, unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+abbrev p : Place
+p = deref (copy 5) (generic 5)
+
+abbrev inner : Place → ℕ → Place
+inner base field = field_of (field_of base 0 1) 0 field
+
+-- Keep the five scalar parameters and replace the first export's body.
+abbrev accepts : Ty → Ty → Body → Bool
+accepts word wide tail = elim mir.1 [
+    i ∷ o ∷ of_code id f ∷ rest ↦
+      let body = with_storage 5 (generic 5) (
+          assign 6 (construct (generic 0) 0 [ copy 1, copy 2 ]) ⨾ assign 7 (operand (copy 6)) ⨾
+          assign 8 (operand (copy 0)) ⨾ assign 9 (operand (copy 7)) ⨾
+          assign 10 (construct (generic 5) 0 [ copy 8, copy 9 ]) ⨾ assign 11 (operand (copy 10)) ⨾
+          block (block (assign 12 (operand (copy 11)) ⨾ store p (copy 12) ⨾
+            exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ return (copy 23) ⨾ skip in
+      let probe = record f { variables = [ non_null, generic 0, generic 0, int u8, generic 0,
+            generic 5, generic 5, generic 5, int u32, word, int u32, unit, unit,
+            int u64, wide, int u64, unit, unit, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, i ∷ o ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev first : Place → ℕ → Body → Body
+first target via tail = assign 13 (operand (copy 3)) ⨾ assign 14 (operand (copy via)) ⨾
+    assign 15 (operand (copy 14)) ⨾ store target (copy 15) ⨾ assign 16 (operand (constant unit 0)) ⨾
+    assign 17 (operand (copy 16)) ⨾ tail
+
+abbrev copies : ℕ → ℕ → ℕ → Body → Body
+copies src dest via tail = assign dest (operand (copy src)) ⨾ assign 19 (operand (copy via)) ⨾
+    assign 20 (operand (copy 19)) ⨾ tail
+
+abbrev write : Place → ℕ → ℕ → ℕ → Body → Body
+write target src dest via tail = store target (copy src) ⨾ assign 21 (operand (constant unit 0)) ⨾
+    assign dest (operand (copy via)) ⨾ tail
+
+abbrev checks : Bool
+checks =
+  let b = inner p 0 in
+  let c = inner p 1 in
+  let q = deref (copy 6) (generic 5) in
+  let read = assign 23 (load b) ⨾ skip in
+  let put = first b 13 in
+  let chain = copies 4 18 18 in
+  let finish = write c 20 22 21 in
+  let second = chain (finish read) in
+  let valid = put second in
+  let test = accepts (int u32) (int u64) in
+  let rejects : Place → Bool = λ target. not (test (put (chain (write target 20 22 21 read)))) in
+  test valid && not (accepts (int u64) (int u64) valid) && not (accepts (int u32) (int u32) valid) &&
+  not (test (first (inner q 0) 13 second)) && not (test (first b 1 second)) &&
+  rejects b && rejects (inner q 1) && rejects (inner (deref (copy 5) (generic 0)) 1) &&
+  rejects (field_of (field_of p 1 1) 0 1) && rejects (field_of (field_of p 0 1) 1 1) &&
+  rejects (field_of (field_of p 0 0) 0 1) && rejects (inner p 2) &&
+  not (test (put (copies 3 18 18 (finish read)))) && not (test (put (copies 4 18 2 (finish read)))) &&
+  not (test (put (copies 4 19 19 (finish read)))) && not (test (put (copies 4 2 2 (finish read)))) &&
+  not (test (put (chain (write c 19 22 21 read)))) && not (test (put (chain (write c 20 22 16 read)))) &&
+  not (test (put (chain (write c 20 17 21 read)))) && not (test (put (chain (finish (assign 23 (load (inner q 0)) ⨾ skip))))) &&
+  not (test second) && not (test (chain (finish (put read)))) && not (test (put (chain (finish second))))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

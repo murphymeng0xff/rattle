@@ -781,6 +781,9 @@ def check_integer(directory, case, generated):
         tag, expected = 'triples', 'nested triples=252 calls=756 mismatches(u8,u32,u64)=0,0,0'
     elif case == 'nested_write':
         tag, expected = 'writes', 'nested_write cases=540 changed=450 calls=1080 mismatches(u32,u64)=0,0'
+    elif case == 'nested_two':
+        tag, expected = 'writes', (
+            'nested_two cases=1875 both_changed=1200 calls=3750 mismatches(u32,u64)=0,0')
     elif case == 'nested_conditional':
         tag, expected = 'conditional', (
             'nested_conditional taken=12 skipped=3060 calls=6144 mismatches(u32,u64)=0,0')
@@ -872,6 +875,8 @@ def main(argv=None):
                           help='compare chained reads of local nested fields with C')
     examples.add_argument('--check-nested-write', dest='compare', action='store_const', const='nested_write',
                           help='compare a local nested u32 update and its untouched u64 sibling with C')
+    examples.add_argument('--check-nested-two', dest='compare', action='store_const', const='nested_two',
+                          help='compare ordered local nested u32 and u64 updates with C')
     examples.add_argument('--check-nested-conditional', dest='compare', action='store_const', const='nested_conditional',
                           help='compare a conditional nested u32 update and its untouched u64 sibling with C')
     examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
@@ -980,7 +985,8 @@ def run_cases(args, antt, output, mir_template):
                       'rattle/compiler/backend/refinement/behavior'])
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
                          'mixed_two': 'MixedTwoMir', 'nested_chain': 'NestedChainMir',
-                         'nested_write': 'NestedWriteMir', 'nested_conditional': 'NestedConditionalMir'}.get(case)
+                         'nested_write': 'NestedWriteMir', 'nested_two': 'NestedTwoMir',
+                         'nested_conditional': 'NestedConditionalMir'}.get(case)
         if not example or case == 'education_index' or storage_probe:
             run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
                 str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)

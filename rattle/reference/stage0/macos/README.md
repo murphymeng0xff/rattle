@@ -283,6 +283,26 @@ Only scalars cross the ABI. `nested_write.c` independently updates a C struct
 over 3 bytes, 6 original words, 5 wide values and 6 replacement words. Expect
 `nested_write cases=540 changed=450 calls=1080 mismatches(u32,u64)=0,0`.
 
+## Check two ordered local nested updates
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested-two "$ANTT" "$work/results"
+```
+
+`nested_two.rt` initializes the same single-variant `Outer` and `Inner`,
+writes `m.inner.b = word;` then `m.inner.c = wide;` in one private slot,
+and returns one updated field per export. Only scalars cross the ABI.
+`storage.patch` checks both three-copy chains, stores and unit results,
+then checks that the construction, both updates and final load use distinct
+fresh temporaries. `NestedTwoMir.antt.in` exercises the valid sequence and
+rejects wrong roots, projections, types, broken copies, reused locals,
+repeated stores, a lone wide store and reversed order.
+
+`nested_two.c` updates an independent C struct for three bytes and all
+combinations of five old and new values at each width. Expect
+`nested_two cases=1875 both_changed=1200 calls=3750 mismatches(u32,u64)=0,0`.
+
 ## Check one conditional nested update
 
 ```sh

@@ -1,0 +1,21 @@
+#[derive(Copy)]
+pub struct Inner { pub b: u32, pub c: u64 }
+
+#[derive(Copy)]
+pub struct Outer { pub a: u8, pub inner: Inner }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_two_word(x: u8, y: u32, z: u64, word: u32, wide: u64) -> u32 {
+    let mut m = Outer { a: x, inner: Inner { b: y, c: z } };
+    m.inner.b = word;
+    m.inner.c = wide;
+    m.inner.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_two_wide(x: u8, y: u32, z: u64, word: u32, wide: u64) -> u64 {
+    let mut m = Outer { a: x, inner: Inner { b: y, c: z } };
+    m.inner.b = word;
+    m.inner.c = wide;
+    m.inner.c
+}
