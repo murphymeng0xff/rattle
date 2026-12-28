@@ -751,6 +751,50 @@ def check_education(output, *, indexed):
     print(result)
 
 
+def check_integer(directory, case, generated):
+    host = Path(__file__).resolve().with_name(case + '.c')
+    run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), generated,
+                            '-o', 'compare'], timeout=30)
+    tag, count = INTEGER_CHECKS[case]
+    result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
+    require(result == f'{case} {tag}={count} mismatches=0', result)
+    print(result)
+
+
+def check_integers(args, antt, output):
+    passed = calls = 0
+    stage = 'batch generation'
+    try:
+        if args.check_integers_batch:
+            run_cases(args, antt, output, None)
+            batch = output / 'batch'
+            run(batch, 'assemble', ['/usr/bin/clang', '-arch', 'arm64', '-c', 'generated.s',
+                                    '-o', 'generated.o'], timeout=30)
+            symbols = run(batch, 'symbols', ['/usr/bin/nm', '-gUj', 'generated.o'])
+            require(sorted(symbols.splitlines()) == sorted('_' + name for name in INTEGER_CHECKS),
+                    'unexpected exports; see batch/symbols.out')
+        for case, (_, count) in INTEGER_CHECKS.items():
+            stage = f'C check {case}' if args.check_integers_batch else case
+            check_lid()
+            if args.check_integers_batch:
+                directory = output / case
+                directory.mkdir()
+                check_integer(directory, case, str(batch / 'generated.o'))
+            else:
+                args.compare = case
+                run_cases(args, antt, output, None)
+            check_lid()
+            passed += 1
+            calls += count
+    except (Exception, SystemExit, KeyboardInterrupt) as error:
+        print(f'FAIL {stage}: {error}; {passed}/{len(INTEGER_CHECKS)} passed; logs: {output}',
+              file=sys.stderr, flush=True)
+        if isinstance(error, (RuntimeError, OSError, sp.SubprocessError)):
+            raise SystemExit(1) from None
+        raise
+    print(f'PASS {passed} integer checks: calls={calls} mismatches=0')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('antt', type=Path)
@@ -758,6 +802,8 @@ def main(argv=None):
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument('--check-integers', action='store_true',
                           help='run all five integer comparisons with C in sequence')
+    examples.add_argument('--check-integers-batch', action='store_true',
+                          help='generate all five integer exports once, then check each against C')
     examples.add_argument('--check-i64-lt', dest='compare', action='store_const', const='i64_lt',
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-u64-lt', dest='compare', action='store_const', const='u64_lt',
@@ -787,7 +833,7 @@ def main(argv=None):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args(argv)
-    if args.check_integers:
+    if args.check_integers or args.check_integers_batch:
         signal.signal(signal.SIGTERM, request_stop)
     mir_template = None
     if args.check_mir:
@@ -803,23 +849,8 @@ def main(argv=None):
             del os.environ[key]
     if not args.example:
         require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
-    if args.check_integers:
-        calls = 0
-        for passed, (case, (_, count)) in enumerate(INTEGER_CHECKS.items()):
-            args.compare = case
-            try:
-                check_lid()
-                run_cases(args, antt, output, mir_template)
-                check_lid()
-            except (Exception, SystemExit, KeyboardInterrupt) as error:
-                print(f'FAIL {case}: {error}; {passed}/{len(INTEGER_CHECKS)} passed; logs: {output}',
-                      file=sys.stderr, flush=True)
-                if isinstance(error, (RuntimeError, OSError, sp.SubprocessError)):
-                    raise SystemExit(1) from None
-                raise
-            calls += count
-        print(f'PASS {len(INTEGER_CHECKS)} integer checks: calls={calls} mismatches=0')
-        return
+    if args.check_integers or args.check_integers_batch:
+        return check_integers(args, antt, output)
     run_cases(args, antt, output, mir_template)
 
 
@@ -853,7 +884,10 @@ def run_cases(args, antt, output, mir_template):
         cases = [('education', (sources / 'education.rt').read_text(), None)]
     if args.check_pick:
         cases = [('pick', pick_source(), None)]
-    if args.compare:
+    if args.check_integers_batch:
+        program = '\n'.join(Path(__file__).with_name(name + '.rt').read_text() for name in INTEGER_CHECKS)
+        cases = [('batch', program, None)]
+    elif args.compare:
         cases = [(args.compare, Path(__file__).with_name(args.compare + '.rt').read_text(), None)]
     if args.check_education_index:
         cases = [(name, Path(__file__).with_name(name + '.rt').read_text(), None)
@@ -871,7 +905,8 @@ def run_cases(args, antt, output, mir_template):
                        '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                        module, 'value'], cwd=root, timeout=180)
 
-        example = args.example or args.check_education_index or args.check_education_modules or args.compare
+        integer = args.check_integers_batch or bool(args.compare)
+        example = args.example or args.check_education_index or args.check_education_modules or integer
         back = export(directory, 'back', APPLE, ['rattle/bootstrap/apple/src',
                       *(['rattle/bootstrap/apple/core.rt'] if example or args.check_pick else []),
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
@@ -888,21 +923,15 @@ def run_cases(args, antt, output, mir_template):
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
                                       mir_template=mir_template,
-                                      exports=bool(args.compare) or case in ('decision', 'education', 'education_index',
-                                                                            'replay', 'approval', 'approval_grade'))
+                                      exports=integer or case in ('decision', 'education', 'education_index',
+                                                                  'replay', 'approval', 'approval_grade'))
             if mir_template:
                 run(directory, mir_template, [antt, 'check', '--no-cache', '-j', '1', '--step-limit',
                     '400000000000', '--memory-limit', '4GiB', '--process-memory', '4GiB',
                     'src/Probe.antt'], cwd=back / 'rattle/bootstrap/apple', timeout=180)
             (directory / 'generated.s').write_bytes(assembly.encode())
             if args.compare:
-                host = Path(__file__).resolve().with_name(case + '.c')
-                run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), 'generated.s',
-                                        '-o', 'compare'], timeout=30)
-                tag, count = INTEGER_CHECKS[case]
-                result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
-                require(result == f'{case} {tag}={count} mismatches=0', result)
-                print(result)
+                check_integer(directory, case, 'generated.s')
             continue
         if args.check_pick:
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), exports=True)

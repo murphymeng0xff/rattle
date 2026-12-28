@@ -212,6 +212,29 @@ and `--check-zero-extend` in order. Each check keeps its own subdirectory with
 reports the case and log location, or prints
 `PASS 5 integer checks: calls=244 mismatches=0`.
 
+### Generate the five exports once
+
+```sh
+/usr/bin/python3 -I -B rattle/reference/stage0/macos/test.py \
+  --check-integers-batch "$ANTT" "$work/batched"
+```
+
+This option joins the same five sources in `batch/main.rt`, runs one AnTT
+evaluation and assembles `batch/generated.s` once. Before linking, `nm -gUj`
+must report exactly `_i64_lt`, `_u64_lt`, `_widen`, `_checked_narrow` and
+`_zero_extend` in `batch/generated.o`. Each existing C host links that object
+separately and runs in its own case directory. The success summary is the same.
+
+`FAIL batch generation` covers source preparation through symbol validation;
+inspect `batch/` for the step logs and outputs. `FAIL C check <case>` identifies
+the first failed link or comparison; inspect `<case>/` and the reported pass
+count. Use the individual commands below to isolate a source if generation fails.
+
+On 2026-12-28 with native arm64 debug AnTT and Apple clang 21.0.0, one fresh
+batch run took 10.62 s and one fresh serial run took 45.58 s. Both matched all
+244 calls. These are `/usr/bin/time -p` real times for the complete Python
+commands, including snapshot extraction, generation, linking and execution.
+
 ## Signed i64 less-than
 
 From the repository root with `ANTT` set as above:
