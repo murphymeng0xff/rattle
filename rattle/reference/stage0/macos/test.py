@@ -775,6 +775,8 @@ def check_integer(directory, case, generated):
                     f'{case}: expected out-of-range return before lsr; see code.out')
     if case == 'pair':
         tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
+    elif case == 'mixed':
+        tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
     else:
         tag, count = INTEGER_CHECKS[case]
         expected = f'{case} {tag}={count} mismatches=0'
@@ -844,6 +846,8 @@ def main(argv=None):
                           help='compare checked i64 to i32 narrowing with C')
     examples.add_argument('--check-pair', dest='compare', action='store_const', const='pair',
                           help='compare both fields of a local u64 pair with C')
+    examples.add_argument('--check-mixed', dest='compare', action='store_const', const='mixed',
+                          help='compare the u8, u32 and u64 fields of a local Mixed with C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')

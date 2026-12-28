@@ -222,6 +222,23 @@ clang ran.
 These checks do not verify aggregate passing across a native call, the C ABI
 for aggregates, or physical layout.
 
+## Check local Mixed fields
+
+With `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-mixed "$ANTT" "$work/results"
+```
+
+`mixed_byte`, `mixed_word` and `mixed_wide` each construct a local `Mixed` and
+return its `u8`, `u32` or `u64` field, respectively. `mixed.c` compares the
+results with an independent C struct for all 256 byte values combined with
+12 words and 13 wide values. Expect
+`mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0`.
+Only scalars cross the C boundary. This checks field reads only, not the C ABI
+for aggregates or physical layout.
+
 ## Run all eight integer checks
 
 With `ANTT` set as above, use a fresh output directory:
