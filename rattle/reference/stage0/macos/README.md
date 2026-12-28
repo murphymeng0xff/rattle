@@ -197,6 +197,23 @@ offline archives passed. Build output stayed absent and the occupied-output
 fixture stayed unchanged. Machine-local JSON, stderr and exit-status evidence
 remain in authorized scratch, with no generated evidence committed.
 
+## Signed i64 less-than
+
+From the repository root with `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-i64-lt "$ANTT" "$work/results"
+```
+
+The unpatched `APPLE` snapshot lowers and renders `i64_lt.rt`, which returns
+`(a < b) as i32` for two `i64` arguments. Apple clang links the generated
+assembly with `i64_lt.c`. The arm64 executable compares each result with C's
+signed `<` for all ordered pairs, including equality, drawn from the two
+`int64_t` limits and their immediate neighbors, both `int32_t` limits,
+`-2^32`, zero and `2^32`. The last three share their low 32 bits, so a
+truncated comparison fails. Success prints `i64_lt pairs=81 mismatches=0`.
+
 ## Fixed stdout example
 
 [`stdout.rt`](stdout.rt) calls `core::darwin::write` once on fd 1. A full write
