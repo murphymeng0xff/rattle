@@ -1,0 +1,80 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Rvalue, Statement, Ty, assign, block, bool, constant, construct, copy, deref, eq, exit,
+    field_of, generic, int, load, non_null, operand, return, skip, store, u8, u32, u64, unit,
+    unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+abbrev p : Place
+p = deref (copy 5) (generic 5)
+
+abbrev word : Place → Place
+word base = field_of (field_of base 0 1) 0 0
+
+-- Keep the five scalar arguments and word result. Locals 6..12 initialize slot 5.
+abbrev accepts : Ty → Body → Bool
+accepts pred_ty tail = elim mir.1 [
+    inner ∷ outer ∷ of_code id f ∷ rest ↦
+      let body = with_storage 5 (generic 5) (
+          assign 6 (construct (generic 1) 0 [ copy 1, copy 2 ]) ⨾ assign 7 (operand (copy 6)) ⨾
+          assign 8 (operand (copy 0)) ⨾ assign 9 (operand (copy 7)) ⨾
+          assign 10 (construct (generic 5) 0 [ copy 8, copy 9 ]) ⨾ assign 11 (operand (copy 10)) ⨾
+          block (block (assign 12 (operand (copy 11)) ⨾ store p (copy 12) ⨾
+            exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ return (copy 27) ⨾ skip in
+      let probe = record f { variables = [ non_null, generic 1, generic 1, int u8, generic 1,
+            generic 5, generic 5, generic 5, int u8, int u8, int u8, int u8, pred_ty,
+            int u32, int u32, int u32, unit, unit, unit, unit, unit, unit, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, inner ∷ outer ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev branch : ℕ → ℕ → ℕ → ℕ → ℕ → Body → Body
+branch flag first literal lhs depth tail =
+    assign first (operand (copy flag)) ⨾ assign 14 (operand (copy first)) ⨾
+    assign 15 (operand (constant (int u8) literal)) ⨾ assign 16 (operand (copy 14)) ⨾
+    assign 17 (Rvalue.binary eq (int u8) (copy lhs) (copy 15)) ⨾
+    Statement.cond (copy 17) skip (exit depth ⨾ skip) ⨾ tail
+
+abbrev write : Place → ℕ → ℕ → ℕ → Body → Body
+write dst src via value tail =
+    assign 18 (operand (copy src)) ⨾ assign 19 (operand (copy via)) ⨾ assign 20 (operand (copy 19)) ⨾
+    store dst (copy value) ⨾ assign 21 (operand (constant unit 0)) ⨾ assign 22 (operand (copy 21)) ⨾ tail
+
+abbrev join : ℕ → ℕ → ℕ → Place → (Body → Body) → Body
+join depth other source read hit = block (block (hit (
+    assign 23 (operand (constant unit 0)) ⨾ assign 24 (operand (copy 23)) ⨾ exit depth ⨾ skip)) ⨾
+    assign 25 (operand (constant unit 0)) ⨾ assign other (operand (copy 25)) ⨾ skip) ⨾
+    assign 26 (operand (copy source)) ⨾ assign 27 (load read) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let b = word p in
+  let q = word (deref (copy 6) (generic 5)) in
+  let test = accepts bool in
+  let guard = branch 4 13 1 16 0 in
+  let put = write b 3 18 20 in
+  let hit : Body → Body = λ rest. guard (put rest) in
+  let finish = join 1 24 24 b in
+  let valid = finish hit in
+  let bad_guard : (Body → Body) → Bool = λ g. not (test (finish (λ rest. g (put rest)))) in
+  let bad_write : (Body → Body) → Bool = λ w. not (test (finish (λ rest. guard (w rest)))) in
+  let rejects : Place → Bool = λ target. bad_write (write target 3 18 20) in
+  test valid && not (accepts (int u8) valid) &&
+  bad_guard (branch 1 13 1 16 0) && bad_guard (branch 4 8 1 16 0) &&
+  bad_guard (branch 4 14 1 16 0) && bad_guard (branch 4 13 2 16 0) &&
+  bad_guard (branch 4 13 1 14 0) && bad_guard (branch 4 13 1 16 1) &&
+  rejects q && rejects (word (deref (copy 5) (generic 0))) && rejects (field_of p 0 1) &&
+  rejects (field_of (field_of p 1 1) 0 0) && rejects (field_of (field_of p 0 1) 1 0) &&
+  rejects (field_of (field_of p 0 0) 0 0) && rejects (field_of (field_of p 0 1) 0 1) &&
+  bad_write (write b 2 18 20) && bad_write (write b 3 1 20) && bad_write (write b 3 18 19) &&
+  bad_write (λ rest. put (put rest)) && not (test (join 0 24 24 b hit)) &&
+  not (test (join 1 26 24 b hit)) && not (test (join 1 24 25 b hit)) &&
+  not (test (join 1 24 24 q hit)) && not (test (join 1 24 24 (field_of (field_of p 0 1) 0 1) hit))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

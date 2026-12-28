@@ -283,6 +283,26 @@ Only scalars cross the ABI. `nested_write.c` independently updates a C struct
 over 3 bytes, 6 original words, 5 wide values and 6 replacement words. Expect
 `nested_write cases=540 changed=450 calls=1080 mismatches(u32,u64)=0,0`.
 
+## Check one conditional nested update
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested-conditional "$ANTT" "$work/results"
+```
+
+`nested_conditional.rt` uses the same local `Outer` and `Inner` and writes
+`if flag == 1 { m.inner.b = next; }`. The word export returns `next` on a
+hit and the original `y` otherwise. The wide export always returns `z`.
+Only scalars cross the ABI. `NestedConditionalMir.antt.in` checks the lowered
+shape and rejects wrong types, reused temporaries, broken copies, a different
+comparison constant, wrong slots or projections, repeated writes, incorrect
+exit depths and a broken unit join.
+
+`nested_conditional.c` updates an independent C struct for all 256 flag bytes
+(including 0, 1, 2 and 255), six distinct old/new word pairs and two wide
+values including `0xfedcba9876543210`. Expect
+`nested_conditional taken=12 skipped=3060 calls=6144 mismatches(u32,u64)=0,0`.
+
 ## Check one local Mixed update
 
 ```sh

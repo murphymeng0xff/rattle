@@ -1,0 +1,19 @@
+#[derive(Copy)]
+pub struct Inner { pub b: u32, pub c: u64 }
+
+#[derive(Copy)]
+pub struct Outer { pub a: u8, pub inner: Inner }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_conditional_word(x: u8, y: u32, z: u64, next: u32, flag: u8) -> u32 {
+    let mut m = Outer { a: x, inner: Inner { b: y, c: z } };
+    if flag == 1 { m.inner.b = next; }
+    m.inner.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_conditional_wide(x: u8, y: u32, z: u64, next: u32, flag: u8) -> u64 {
+    let mut m = Outer { a: x, inner: Inner { b: y, c: z } };
+    if flag == 1 { m.inner.b = next; }
+    m.inner.c
+}

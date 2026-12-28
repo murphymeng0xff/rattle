@@ -37,7 +37,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1588,431 @@
+@@ -1560,3 +1588,459 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -327,6 +327,34 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    _ ← elim ts [ [ int u32, int u32, int u32, unit, unit ] ↦ some tt | _ ↦ none ]
 +    replacement ← field_location env src (int u32)
 +    nested_load env ptr ty (n1 ∷ n2 ∷ n3 ∷ u ∷ v ∷ temps) replacement c rest
++  -- The two exits join only a unit. Select the new word on a hit; c never changes.
++  nested_tail env ptr ty temps b c (block (block (
++      assign f1 (operand (copy flag)) ⨾ assign f2 (operand (copy from1)) ⨾
++      assign one (operand (constant (int u8) (suc zero))) ⨾ assign f3 (operand (copy from2)) ⨾
++      assign pred (Rvalue.binary eq (int u8) (copy lhs) (copy rhs)) ⨾
++      Statement.cond (copy guard) skip (exit zero ⨾ skip) ⨾
++      assign n1 (operand (copy src)) ⨾ assign n2 (operand (copy via1)) ⨾ assign n3 (operand (copy via2)) ⨾
++      Statement.store (field_of (field_of (deref (copy p) t) zero (suc zero)) zero zero) (copy value) ⨾
++      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy w)) ⨾
++      assign hit (operand (constant unit zero)) ⨾ assign joined (operand (copy h)) ⨾ exit (suc zero) ⨾ skip) ⨾
++      assign miss (operand (constant unit zero)) ⨾ assign other (operand (copy m)) ⨾ skip) ⨾
++      assign ignored (operand (copy j)) ⨾
++      assign dest (Rvalue.load (field_of (field_of (deref (copy q) s) zero (suc zero)) zero read)) ⨾ skip) = do
++    _ ← only_if (eqb ptr p && eqb ptr q && same_private_ty ty t && same_private_ty ty s) tt
++    _ ← only_if (eqb f1 from1 && eqb f2 from2 && eqb f3 lhs && eqb one rhs && eqb pred guard) tt
++    _ ← only_if (eqb n1 via1 && eqb n2 via2 && eqb n3 value && eqb u w) tt
++    _ ← only_if (eqb hit h && eqb miss m && eqb joined other && eqb joined j) tt
++    -- Include construction locals in the freshness check, even for an unused branch.
++    ts ← mixed_temps env (f1 ∷ f2 ∷ one ∷ f3 ∷ pred ∷ n1 ∷ n2 ∷ n3 ∷
++        u ∷ v ∷ hit ∷ joined ∷ miss ∷ ignored ∷ dest ∷ temps)
++    out ← elim ts [
++        int u8 ∷ int u8 ∷ int u8 ∷ int u8 ∷ bool ∷ int u32 ∷ int u32 ∷ int u32 ∷
++          unit ∷ unit ∷ unit ∷ unit ∷ unit ∷ unit ∷ result_ty ∷ _ ↦ some result_ty | _ ↦ none ]
++    r ← elim (field_location env flag (int u8)) [ some (register _ reg) ↦ some reg | _ ↦ none ]
++    replacement ← field_location env src (int u32)
++    old ← get_elem? [ b, c ] read
++    let result = cond (eqb read 0) (guarded_field r replacement old) (field_result old)
++    only_if (fits_private out (field_reg old)) (update (update env ptr expired) dest result)
 +  nested_tail env ptr ty temps b c rest = nested_load env ptr ty temps b c rest
 +
 +  -- Only scalar copies may precede this exact construction and initialization.
@@ -469,7 +497,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2045,18 @@
+@@ -1589,3 +2073,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -488,7 +516,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2068,33 @@
+@@ -1597,2 +2096,33 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
