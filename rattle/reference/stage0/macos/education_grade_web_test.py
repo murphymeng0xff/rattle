@@ -35,6 +35,20 @@ def main():
                                  headers={'Content-Type': 'application/json'}), timeout=5) as response:
                 return json.load(response)
 
+        def poll(state_id=None, request=''):
+            headers = {'Content-Type': 'application/json'}
+            if state_id:
+                headers['X-State-ID'] = state_id
+            data = json.dumps(dict(action='state', request=request)).encode()
+            with urlopen(Request(url + '/event', data=data, headers=headers), timeout=5) as response:
+                current = response.headers['X-State-ID']
+                check(bool(current))
+                if response.status == 204:
+                    check(current == state_id and response.read() == b'')
+                    return current, None
+                check(response.status == 200 and current != state_id)
+                return current, json.load(response)
+
         def playable(request):
             with urlopen(url + '/media/' + request, timeout=5) as response:
                 check(response.status == 200 and response.read() == media.read_bytes())
@@ -54,8 +68,11 @@ def main():
             except HTTPError as error:
                 check(error.code == 403)
 
-        check(event('state')['grade_gate'])
+        initial_id, initial = poll()
+        check(initial['grade_gate'] and event('state') == initial)
+        check(poll(initial_id) == (initial_id, None))
         a = event('submit')['request']
+        check(poll(initial_id)[1]['request'] == a)
         blocked(a, 'not_approved', 'purpose_not_allowed', 'grade_unconfirmed')
         check(event('purpose-educational', a)['accepted'])
         check(event('approve', a)['accepted'])
@@ -74,7 +91,12 @@ def main():
         check(permitted['denial_reasons'] == permitted['queue'][0]['denial_reasons'] == [])
         blocked('previous-run-request', 'request_mismatch')
         check(event('grade-suitable', a)['simulated_permit'])  # Same value is not a changed assessment.
+        state_id, state = poll(request=a)
+        check(state['target_permit'] and poll(state_id, a)[1] is None)
+        state_id, untargeted = poll(state_id)
+        check(not untargeted['target_permit'] and untargeted['simulated_permit'])
         playable(a)
+        check(poll(state_id)[1]['media_reads'] == state['media_reads'] + 1)
         unknown = event('grade-unknown', a)
         check(unknown['grade'] == 'unknown' and unknown['approval'] == 'none')
         blocked(a, 'not_approved', 'grade_unconfirmed')
@@ -92,7 +114,11 @@ def main():
         blocked(b, 'purpose_not_allowed')
         check(not event('purpose-educational', b)['accepted'])  # First completed purpose wins.
         check(event('select', a)['simulated_permit'])
+        state_id, state = poll(request=a)
+        check(state['simulated_permit'])
         check(event('revoke', a)['accepted'])
+        _, revoked = poll(state_id, a)
+        check(revoked['approval'] == 'revoked' and not revoked['simulated_permit'])
         blocked(a, 'not_approved')
         check(event('grade-unknown', a)['approval'] == 'revoked')
         check(event('grade-suitable', a)['approval'] == 'revoked')

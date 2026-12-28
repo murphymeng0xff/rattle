@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+from uuid import uuid4
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,6 +60,7 @@ def serve(host, port, synthetic_media=None, queue_store=None):
     page = Path(__file__).with_suffix('.html').read_bytes()
     authority = None
     media_reads = 0
+    snapshot = snapshot_id = None
 
     def native(event):
         child.stdin.write(json.dumps(event) + '\n')
@@ -76,10 +78,13 @@ def serve(host, port, synthetic_media=None, queue_store=None):
         def log_message(self, *args):
             pass  # Do not retain request/path logs.
 
-        def reply(self, status, data, content_type='application/json'):
+        def reply(self, status, data, content_type='application/json', state_id=None):
             self.send_response(status)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(data)))
+            if state_id:
+                self.send_header('X-State-ID', state_id)
+            if status != 204:
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -107,6 +112,7 @@ def serve(host, port, synthetic_media=None, queue_store=None):
             self.reply(404, b'{"error":"not found"}')
 
         def do_POST(self):
+            nonlocal snapshot, snapshot_id
             if not self.local() or self.headers.get('Origin') not in (None, 'http://' + authority):
                 return self.reply(403, b'{"error":"nonlocal origin"}')
             if self.path != '/event':
@@ -120,7 +126,17 @@ def serve(host, port, synthetic_media=None, queue_store=None):
                 event = json.loads(self.rfile.read(size))
                 if not isinstance(event, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in event.items()):
                     raise ValueError('string event fields required')
-                self.reply(200, json.dumps(native(event)).encode())
+                # Always consult Swift, including the current permit and target.
+                result = native(event)
+                data = json.dumps(result).encode()
+                if event.get('action') != 'state' or not result.get('accepted'):
+                    snapshot = snapshot_id = None
+                    return self.reply(200, data)
+                if data != snapshot:
+                    snapshot, snapshot_id = data, uuid4().hex
+                if self.headers.get('X-State-ID') == snapshot_id:
+                    return self.reply(204, b'', state_id=snapshot_id)
+                self.reply(200, data, state_id=snapshot_id)
             except (ValueError, BrokenPipeError):
                 self.reply(400, b'{"error":"invalid event or unavailable native host"}')
 

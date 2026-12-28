@@ -21,6 +21,7 @@ body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;backgro
 <details><summary>原始共享状态 JSON</summary><pre id="json"></pre></details>
 <script>
 const $=id=>document.getElementById(id);
+let stateId=null;
 let busy=false,role='student',review=null,lastState=null,queueSignature=null,stateSignature=null,pendingEvent=null;
 function stopMedia(){const v=$('video');v.pause();if(v.hasAttribute('src')||v.currentSrc){v.removeAttribute('src');v.load();const clean=v.cloneNode(false);clean.muted=true;v.replaceWith(clean);}$('playback').textContent='未加载媒体；旧播放状态已清除';}
 async function syncMedia(s){let v=$('video');if(role!=='student'||!s.simulated_permit||!s.media_enabled){stopMedia();return;}const src='/media/'+s.request;if(v.getAttribute('src')!==src){stopMedia();v=$('video');v.src=src;try{await v.play();if($('video')===v&&v.getAttribute('src')===src)$('playback').textContent='正在播放原创无音轨合成视频';}catch(e){if($('video')===v&&v.getAttribute('src')===src){stopMedia();$('playback').textContent='播放失败：'+e.message;}}}}
@@ -61,16 +62,29 @@ async function event(action,request=role==='teacher'?(review??''):$('target').va
   if(busy){if(action!=='state')pendingEvent={action,request};return;}
   busy=true;const background=action==='state';if(!background)document.querySelectorAll('button').forEach(b=>b.disabled=true);
   if(action==='submit'||action==='select'||action==='revoke')stopMedia();
-  try{const response=await fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,sample:$('sample').value,request})});const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');if(role==='teacher'&&s.reassessed_request)review=s.reassessed_request;render(s);
+  try{
+    const headers={'Content-Type':'application/json'};
+    const retryMedia=role==='student'&&lastState?.simulated_permit&&lastState.media_enabled&&!$('video').hasAttribute('src');
+    if(background&&lastState&&stateId&&!retryMedia)headers['X-State-ID']=stateId;
+    const response=await fetch('/event',{method:'POST',headers,body:JSON.stringify({action,sample:$('sample').value,request})});
+    const id=response.headers.get('X-State-ID');
+    if(response.status===204){
+      if(!id||id!==headers['X-State-ID'])throw Error('状态未确认');
+      return;
+    }
+    const s=await response.json();if(!response.ok||s.error)throw Error(s.error||'请求失败');
+    if(!lastState&&background)$('event').textContent='';
+    if(role==='teacher'&&s.reassessed_request)review=s.reassessed_request;render(s);
+    stateId=background?id:null;
     if(!background)$('event').textContent=`最近操作 ${s.event}：${s.accepted?'接受':'拒绝'}`;
     await syncMedia(s);
-  }catch(e){stopMedia();lastState=null;queueSignature=null;stateSignature=null;review=null;$('target').replaceChildren();$('queue').replaceChildren();$('state').textContent='服务状态未确认；等待重新同步，未获确认批准。';$('permit').textContent='无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null,queue:[],view:role});$('event').textContent='错误：'+e.message;}
-  finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(pendingEvent){const next=pendingEvent;pendingEvent=null;event(next.action,next.request);}}
+  }catch(e){stateId=null;stopMedia();lastState=null;queueSignature=null;stateSignature=null;review=null;$('target').replaceChildren();$('queue').replaceChildren();$('state').textContent='服务状态未确认；等待重新同步，未获确认批准。';$('permit').textContent='无模拟许可（服务状态未确认）';$('permit').style.color='#9c3325';$('json').textContent=JSON.stringify({status:'offline',approval:'unconfirmed',simulated_permit:false,request:null,queue:[],view:role});$('event').textContent='错误：'+e.message;}
+  finally{busy=false;if(!background)document.querySelectorAll('button').forEach(b=>b.disabled=false);if(pendingEvent){const next=pendingEvent;pendingEvent=null;event(next.action,next.request);}}
 }
-function showView(){stopMedia();role=location.hash==='#teacher'?'teacher':'student';queueSignature=null;stateSignature=null;document.querySelectorAll('[data-role]').forEach(el=>el.hidden=el.dataset.role!==role);for(const name of ['student','teacher']){const link=$(name+'-link');if(name===role)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
+function showView(){stateId=null;stopMedia();role=location.hash==='#teacher'?'teacher':'student';queueSignature=null;stateSignature=null;document.querySelectorAll('[data-role]').forEach(el=>el.hidden=el.dataset.role!==role);for(const name of ['student','teacher']){const link=$(name+'-link');if(name===role)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
   $('view-status').textContent=role==='student'?'学生视图：提交、选中请求、查看状态及按原生许可播放。':'教师视图：查看待审队列，生成合成建议并批准或拒绝；此视图不播放媒体。';$('target-label').textContent=role==='student'?'学生选中请求':'教师查看请求';$('detail-title').textContent=role==='student'?'3 · 学生选中项状态':'3 · 教师查看项状态';document.title=(role==='student'?'学生':'教师')+'视图 · 本机合成审批实验';if(lastState)render(lastState);event('state');
 }
 $('submit').onclick=()=>event('submit');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>event(b.dataset.action));
 $('target').onchange=()=>{if(role==='teacher'){review=$('target').value;if(lastState)render(lastState);}else event('select');};
-addEventListener('hashchange',showView);addEventListener('pagehide',stopMedia);showView();setInterval(()=>{if(!busy)event('state');},500);
+addEventListener('hashchange',showView);addEventListener('pagehide',()=>{stateId=null;stopMedia();});showView();setInterval(()=>{if(!busy)event('state');},500);
 </script></html>
