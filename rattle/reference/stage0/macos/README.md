@@ -197,6 +197,21 @@ offline archives passed. Build output stayed absent and the occupied-output
 fixture stayed unchanged. Machine-local JSON, stderr and exit-status evidence
 remain in authorized scratch, with no generated evidence committed.
 
+## Run all five integer checks
+
+With `ANTT` set as above, use a fresh output directory:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-integers "$ANTT" "$work/results"
+```
+
+This runs `--check-i64-lt`, `--check-u64-lt`, `--check-widen`, `--check-narrow`
+and `--check-zero-extend` in order. Each check keeps its own subdirectory with
+`.out`, `.log` and `.exit` files. The driver stops at the first failure and
+reports the case and log location, or prints
+`PASS 5 integer checks: calls=244 mismatches=0`.
+
 ## Signed i64 less-than
 
 From the repository root with `ANTT` set as above:

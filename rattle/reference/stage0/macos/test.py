@@ -11,12 +11,20 @@ import shlex
 import signal
 import struct
 import subprocess as sp
+import sys
 import time
 
 
 BASE = '3237c1496bb7566637d2bacf51c67d8c984d4e56'
 APPLE = 'ddc716f99270bf677b37b4ac7c32371ebed834c1'
 REPO = Path(__file__).resolve().parents[4]
+INTEGER_CHECKS = {
+    'i64_lt': ('pairs', 81),
+    'u64_lt': ('pairs', 121),
+    'widen': ('values', 9),
+    'checked_narrow': ('values', 11),
+    'zero_extend': ('calls', 22),
+}
 SIXTEEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 61]
 THIRTY_TWO = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
@@ -748,6 +756,8 @@ def main(argv=None):
     parser.add_argument('antt', type=Path)
     parser.add_argument('output', type=Path)
     examples = parser.add_mutually_exclusive_group()
+    examples.add_argument('--check-integers', action='store_true',
+                          help='run all five integer comparisons with C in sequence')
     examples.add_argument('--check-i64-lt', dest='compare', action='store_const', const='i64_lt',
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-u64-lt', dest='compare', action='store_const', const='u64_lt',
@@ -777,6 +787,8 @@ def main(argv=None):
         examples.add_argument('--emit-' + name, dest='example', action='store_const', const=name,
                               help=f'only emit assembly for {name}.rt, without linking or running it')
     args = parser.parse_args(argv)
+    if args.check_integers:
+        signal.signal(signal.SIGTERM, request_stop)
     mir_template = None
     if args.check_mir:
         args.example = args.check_mir
@@ -791,6 +803,27 @@ def main(argv=None):
             del os.environ[key]
     if not args.example:
         require('Apple clang' in run(output, 'clang', ['/usr/bin/clang', '--version']), 'need Apple clang')
+    if args.check_integers:
+        calls = 0
+        for passed, (case, (_, count)) in enumerate(INTEGER_CHECKS.items()):
+            args.compare = case
+            try:
+                check_lid()
+                run_cases(args, antt, output, mir_template)
+                check_lid()
+            except (Exception, SystemExit, KeyboardInterrupt) as error:
+                print(f'FAIL {case}: {error}; {passed}/{len(INTEGER_CHECKS)} passed; logs: {output}',
+                      file=sys.stderr, flush=True)
+                if isinstance(error, (RuntimeError, OSError, sp.SubprocessError)):
+                    raise SystemExit(1) from None
+                raise
+            calls += count
+        print(f'PASS {len(INTEGER_CHECKS)} integer checks: calls={calls} mismatches=0')
+        return
+    run_cases(args, antt, output, mir_template)
+
+
+def run_cases(args, antt, output, mir_template):
     arrays = []
     for case, (values, index) in ARRAYS.items():
         program = f'fn main() -> u8 {{ let a: [u8; {len(values)}] = {values}; a[{index}] }}'
@@ -866,9 +899,7 @@ def main(argv=None):
                 host = Path(__file__).resolve().with_name(case + '.c')
                 run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), 'generated.s',
                                         '-o', 'compare'], timeout=30)
-                tag, count = {'i64_lt': ('pairs', 81), 'u64_lt': ('pairs', 121),
-                              'widen': ('values', 9), 'zero_extend': ('calls', 22),
-                              'checked_narrow': ('values', 11)}[case]
+                tag, count = INTEGER_CHECKS[case]
                 result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
                 require(result == f'{case} {tag}={count} mismatches=0', result)
                 print(result)
