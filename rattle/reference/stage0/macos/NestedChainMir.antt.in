@@ -1,0 +1,58 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Statement, Ty, assign, block, construct, copy, deref, exit, field_of,
+    generic, int, load, loop, non_null, operand, return, skip, store, u8, u32, unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep nested_word's declarations and signature. Slot 3 holds Outer,
+-- locals 4..10 build and store it, and only the loaded word 11 may leave.
+abbrev accepts : Body → Bool
+accepts body = elim mir.1 [
+    inner ∷ outer ∷ of_code id f ∷ rest ↦
+      let probe = record f { variables = [ non_null, generic 0, generic 0, int u8, generic 0,
+            generic 4, generic 4, generic 4, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, inner ∷ outer ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev init : Ty → ℕ → Place → Body → Body
+init ty variant target tail =
+    assign 4 (construct ty variant [ copy 1, copy 2 ]) ⨾ assign 5 (operand (copy 4)) ⨾
+    assign 6 (operand (copy 0)) ⨾ assign 7 (operand (copy 5)) ⨾
+    assign 8 (construct (generic 4) 0 [ copy 6, copy 7 ]) ⨾ assign 9 (operand (copy 8)) ⨾
+    block (block (assign 10 (operand (copy 9)) ⨾ store target (copy 10) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev slot : Body → Statement
+slot = with_storage 3 (generic 4)
+
+abbrev test : Body → Bool
+test body = accepts (slot body ⨾ return (copy 11) ⨾ skip)
+
+abbrev read : Place → ℕ → ℕ → ℕ → ℕ → Body
+read p v i w j = assign 11 (load (field_of (field_of p v i) w j)) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let p = deref (copy 3) (generic 4) in
+  let q = deref (copy 4) (generic 4) in
+  let load_b = read p 0 1 0 0 in
+  let build = init (generic 0) 0 p in
+  let valid = build load_b in
+  test valid && not (test load_b) && not (test (init (generic 4) 0 p load_b)) &&
+  not (test (init (generic 0) 1 p load_b)) && not (test (init (generic 0) 0 q load_b)) &&
+  not (test (build (read q 0 1 0 0))) && not (test (build (read (deref (copy 3) (generic 0)) 0 1 0 0))) &&
+  not (test (build (read p 1 1 0 0))) && not (test (build (read p 0 1 1 0))) &&
+  not (test (build (read p 0 0 0 0))) && not (test (build (read p 0 1 0 2))) &&
+  not (test (build (read p 0 1 0 1))) &&
+  not (test (build (store (field_of (field_of p 0 1) 0 0) (copy 1) ⨾ load_b))) &&
+  not (accepts (loop (slot valid ⨾ return (copy 11) ⨾ skip) ⨾ skip)) &&
+  not (accepts (slot valid ⨾ assign 3 (operand (copy 3)) ⨾ return (copy 11) ⨾ skip))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

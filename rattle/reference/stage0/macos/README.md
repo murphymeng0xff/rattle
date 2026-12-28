@@ -244,16 +244,24 @@ for aggregates or physical layout.
 ```sh
 work=$(mktemp -d)
 /usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested "$ANTT" "$work/results"
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested-chain "$ANTT" "$work/chain"
 ```
 
-Each export in `nested.rt` constructs a local `Outer` containing an `Inner`.
-`nested_byte` returns `m.a` directly. `nested_word` and `nested_wide` first bind
-`let inner = m.inner;` and then return `inner.b` or `inner.c`. In a separate
-probe, the chained reads `m.inner.b` and `m.inner.c` lowered to MIR, but the
-pinned Apple backend (`ddc716f9`) returned `none` and emitted no assembly.
+The first command uses the unpatched Apple backend (`ddc716f9`). In `nested.rt`,
+`nested_byte` returns `m.a` directly. `nested_word` and `nested_wide` bind
+`let inner = m.inner;` and then return `inner.b` or `inner.c`.
 
-`nested.c` compares all three results with an independent C struct for every
-combination of 6 bytes, 6 words and 7 wide values. Expect
+The second command uses `nested_chain.rt` and applies `storage.patch` to the
+exported backend. The chained reads `m.inner.b` and `m.inner.c` lower to a load
+through two projections on one local `with_storage` slot. The patch checks the
+single-variant types `Outer { u8, Inner }` and `Inner { u32, u64 }`, matches the
+constructor copies and one initializing store, then forwards the selected scalar
+register. `NestedChainMir.antt.in` checks a valid word read and rejects missing
+initialization, wrong slots, types, variants or indices, a field write, a loop
+and use of the pointer after the slot ends.
+
+For each command, `nested.c` compares all three results with an independent C
+struct for every combination of 6 bytes, 6 words and 7 wide values. Expect
 `nested triples=252 calls=756 mismatches(u8,u32,u64)=0,0,0`.
 Only scalar arguments and results cross the C boundary. This checks field
 values, not physical layout or the aggregate ABI.

@@ -863,6 +863,8 @@ def main(argv=None):
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
     examples.add_argument('--check-nested', dest='compare', action='store_const', const='nested',
                           help='compare outer and inner fields of a local nested struct with C')
+    examples.add_argument('--check-nested-chain', dest='compare', action='store_const', const='nested_chain',
+                          help='compare chained reads of local nested fields with C')
     examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
                           help='check each single-field Mixed update and both untouched fields against C')
     examples.add_argument('--check-mixed-two', dest='compare', action='store_const', const='mixed_two',
@@ -967,9 +969,9 @@ def run_cases(args, antt, output, mir_template):
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        mixed_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
-                       'mixed_two': 'MixedTwoMir'}.get(case)
-        if not example or case == 'education_index' or mixed_probe:
+        storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
+                         'mixed_two': 'MixedTwoMir', 'nested_chain': 'NestedChainMir'}.get(case)
+        if not example or case == 'education_index' or storage_probe:
             run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
                 str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
         if example:
@@ -979,7 +981,7 @@ def run_cases(args, antt, output, mir_template):
                 rule.write_bytes((sources / rule.name).read_bytes())
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
-                                      mir_template=mixed_probe or mir_template,
+                                      mir_template=storage_probe or mir_template,
                                       exports=integer or case in ('decision', 'education', 'education_index',
                                                                   'replay', 'approval', 'approval_grade'))
             if mir_template:
@@ -988,7 +990,7 @@ def run_cases(args, antt, output, mir_template):
                     'src/Probe.antt'], cwd=back / 'rattle/bootstrap/apple', timeout=180)
             (directory / 'generated.s').write_bytes(assembly.encode())
             if args.compare:
-                check_integer(directory, case, 'generated.s')
+                check_integer(directory, 'nested' if case == 'nested_chain' else case, 'generated.s')
             continue
         if args.check_pick:
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), exports=True)
