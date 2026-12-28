@@ -197,7 +197,7 @@ offline archives passed. Build output stayed absent and the occupied-output
 fixture stayed unchanged. Machine-local JSON, stderr and exit-status evidence
 remain in authorized scratch, with no generated evidence committed.
 
-## Run all six integer checks
+## Run all seven integer checks
 
 With `ANTT` set as above, use a fresh output directory:
 
@@ -207,22 +207,22 @@ work=$(mktemp -d)
 ```
 
 This runs `--check-i64-lt`, `--check-u64-lt`, `--check-widen`, `--check-narrow`,
-`--check-zero-extend` and `--check-i64-shr` in order. Each check keeps its own subdirectory with
+`--check-zero-extend`, `--check-i64-shr` and `--check-u64-shr` in order. Each check keeps its own subdirectory with
 `.out`, `.log` and `.exit` files. The driver stops at the first failure and
 reports the case and log location, or prints
-`PASS 6 integer checks: calls=1204 mismatches=0`.
+`PASS 7 integer checks: calls=2164 mismatches=0`.
 
-### Generate the six exports once
+### Generate the seven exports once
 
 ```sh
 /usr/bin/python3 -I -B rattle/reference/stage0/macos/test.py \
   --check-integers-batch "$ANTT" "$work/batched"
 ```
 
-This option joins the same six sources in `batch/main.rt`, runs one AnTT
+This option joins the same seven sources in `batch/main.rt`, runs one AnTT
 evaluation and assembles `batch/generated.s` once. Before linking, `nm -gUj`
 must report exactly `_i64_lt`, `_u64_lt`, `_widen`, `_checked_narrow`,
-`_zero_extend` and `_i64_shr` in `batch/generated.o`. Each C host links that object
+`_zero_extend`, `_i64_shr` and `_u64_shr` in `batch/generated.o`. Each C host links that object
 separately and runs in its own case directory. The success summary is the same.
 
 `FAIL batch generation` covers source preparation through symbol validation;
@@ -247,6 +247,18 @@ The driver checks for a 64-bit register `asr` in the linked `_i64_shr` function
 extremes, at every shift count from 0 through 63 against `floor(x / 2^n)`
 using unsigned division instead of C signed right shift. Expect
 `i64_shr calls=960 mismatches=0`.
+
+## Unsigned u64 logical right shift
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-u64-shr "$ANTT" "$work/results"
+```
+
+The driver checks for a 64-bit register `lsr` in the linked `_u64_shr` function
+(`u64_shr/code.out`). The C host compares 15 unsigned values, including high-bit
+and alternating-bit patterns, at every shift count from 0 through 63 against
+unsigned division by `2^n`. Expect `u64_shr calls=960 mismatches=0`.
 
 ## Signed i64 less-than
 

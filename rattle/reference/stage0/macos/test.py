@@ -25,6 +25,7 @@ INTEGER_CHECKS = {
     'checked_narrow': ('values', 11),
     'zero_extend': ('calls', 22),
     'i64_shr': ('calls', 960),
+    'u64_shr': ('calls', 960),
 }
 SIXTEEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 61]
 THIRTY_TWO = [
@@ -756,11 +757,12 @@ def check_integer(directory, case, generated):
     host = Path(__file__).resolve().with_name(case + '.c')
     run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), generated,
                             '-o', 'compare'], timeout=30)
-    if case == 'i64_shr':
+    if case in ('i64_shr', 'u64_shr'):
+        instruction = 'asr' if case == 'i64_shr' else 'lsr'
         code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'compare'])
-        body = code.partition('\n_i64_shr:\n')[2].partition('\n_')[0]
-        require(re.search(r'\basr\s+x\d+,\s*x\d+,\s*x\d+\b', body),
-                'i64_shr: missing 64-bit register asr; see code.out')
+        body = code.partition(f'\n_{case}:\n')[2].partition('\n_')[0]
+        require(re.search(rf'\b{instruction}\s+x\d+,\s*x\d+,\s*x\d+\b', body),
+                f'{case}: missing 64-bit register {instruction}; see code.out')
     tag, count = INTEGER_CHECKS[case]
     result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
     require(result == f'{case} {tag}={count} mismatches=0', result)
@@ -812,6 +814,8 @@ def main(argv=None):
                           help='generate all integer exports once, then check each against C')
     examples.add_argument('--check-i64-shr', dest='compare', action='store_const', const='i64_shr',
                           help='check signed i64 arithmetic right shifts against floor division')
+    examples.add_argument('--check-u64-shr', dest='compare', action='store_const', const='u64_shr',
+                          help='check unsigned u64 logical right shifts against unsigned division')
     examples.add_argument('--check-i64-lt', dest='compare', action='store_const', const='i64_lt',
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-u64-lt', dest='compare', action='store_const', const='u64_lt',
