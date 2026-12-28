@@ -777,6 +777,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
+    elif case == 'mixed_write':
+        tag, expected = 'writes', 'mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0'
     else:
         tag, count = INTEGER_CHECKS[case]
         expected = f'{case} {tag}={count} mismatches=0'
@@ -848,6 +850,8 @@ def main(argv=None):
                           help='compare both fields of a local u64 pair with C')
     examples.add_argument('--check-mixed', dest='compare', action='store_const', const='mixed',
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
+    examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
+                          help='check a local Mixed update and both adjacent fields against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
@@ -946,7 +950,7 @@ def run_cases(args, antt, output, mir_template):
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        if not example or case == 'education_index':
+        if not example or case in ('education_index', 'mixed_write'):
             run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
                 str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)
         if example:
@@ -956,7 +960,7 @@ def run_cases(args, antt, output, mir_template):
                 rule.write_bytes((sources / rule.name).read_bytes())
                 modules.append(rule)
             assembly = render_example(back / 'rattle/bootstrap/apple', nf, source.read_bytes(), modules=modules,
-                                      mir_template=mir_template,
+                                      mir_template='MixedWriteMir' if case == 'mixed_write' else mir_template,
                                       exports=integer or case in ('decision', 'education', 'education_index',
                                                                   'replay', 'approval', 'approval_grade'))
             if mir_template:

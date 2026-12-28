@@ -1,0 +1,59 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Statement, assign, block, constant, construct, copy, deref, exit, field_of,
+    generic, int, load, loop, non_null, operand, return, skip, store, u32, unit, unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Reuse the first export's real signature and type declaration. In its shortened
+-- body, locals 0..3 are arguments, 4 is the slot and 5..9 are temporaries.
+abbrev accepts : Body → Bool
+accepts body = elim mir.1 [
+    decl ∷ of_code id f ∷ rest ↦
+      let probe = record f { variables = [ non_null, generic 4, generic 4, unit, unit, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, decl ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev field : ℕ → ℕ → ℕ → Place
+field p v i = field_of (deref (copy p) (generic 4)) v i
+
+abbrev init : Body → Body
+init tail = assign 5 (construct (generic 4) 0 [ copy 0, copy 1, copy 2 ]) ⨾
+    block (block (assign 6 (operand (copy 5)) ⨾ store (deref (copy 4) (generic 4)) (copy 6) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev access : Place → ℕ → Place → Body
+access dst src from_place = store dst (copy src) ⨾ assign 7 (operand (constant unit 0)) ⨾
+    assign 8 (operand (copy 7)) ⨾ assign 9 (load from_place) ⨾ skip
+
+abbrev slot : Body → Statement
+slot = with_storage 4 (generic 4)
+
+abbrev test : Body → Bool
+test body = accepts (slot body ⨾ return (copy 9) ⨾ skip)
+
+abbrev checks : Bool
+checks =
+  let word = field 4 0 1 in
+  let update = access word 3 word in
+  test (init update) && not (test update) &&
+  not (test (init (access (field 5 0 1) 3 word))) &&
+  not (test (init (access (field 4 1 1) 3 word))) &&
+  not (test (init (access (field 4 0 3) 3 word))) &&
+  not (test (init (access (field_of (deref (copy 4) (generic 3)) 0 1) 3 word))) &&
+  not (test (init (access word 0 word))) &&
+  not (test (init (access word 3 (field 4 1 1)))) &&
+  not (test (init (access word 3 (field 4 0 2)))) &&
+  not (test (init (access word 3 (field 4 0 3)))) &&
+  not (test (init (store word (copy 3) ⨾ update))) &&
+  not (accepts (loop (slot (init update) ⨾ return (copy 9) ⨾ skip) ⨾ skip)) &&
+  not (accepts (slot (init update) ⨾ assign 4 (operand (copy 4)) ⨾ return (copy 9) ⨾ skip)) &&
+  not (accepts (slot (init update) ⨾ assign 1 (operand (copy 3)) ⨾ return (copy 9) ⨾ skip))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

@@ -239,6 +239,28 @@ results with an independent C struct for all 256 byte values combined with
 Only scalars cross the C boundary. This checks field reads only, not the C ABI
 for aggregates or physical layout.
 
+## Check one local Mixed update
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-mixed-write "$ANTT" "$work/results"
+```
+
+This applies `storage.patch` to the pinned Apple backend. `updated`, `kept_byte`
+and `kept_wide` each initialize a private `Mixed`, replace its middle word and
+read one field. The C caller varies the old and new words independently over
+five values each, with all 256 bytes and six wide values. Expect
+`mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0`.
+
+The patch tracks register values for a non-generic named type with one
+`(u8, u32, u64)` variant. It forwards one field store to one final load,
+keeping the other fields intact. `MixedWriteMir.antt.in` checks a shortened
+positive control and rejects missing initialization, wrong slots, types,
+variants or indices, repeated field writes, loops, a live pointer and multiple
+live locals before rendering the original exports. Only scalar arguments and
+results cross the boundary. This tests neither physical layout nor an aggregate
+C ABI, and does not check the generated proof.
+
 ## Run all eight integer checks
 
 With `ANTT` set as above, use a fresh output directory:

@@ -1,0 +1,23 @@
+#[derive(Copy)]
+pub struct Mixed { pub a: u8, pub b: u32, pub c: u64 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn updated(x: u8, y: u32, z: u64, next: u32) -> u32 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.b = next;
+    m.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kept_byte(x: u8, y: u32, z: u64, next: u32) -> u8 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.b = next;
+    m.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kept_wide(x: u8, y: u32, z: u64, next: u32) -> u64 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.b = next;
+    m.c
+}

@@ -7,7 +7,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  -- Conservatively keep incoming values through the private store.
 +  live_stmt (Statement.with_storage _ _ _) _ _ = λ _. true
    live_stmt (return source) _ _ = reads_operand source
-@@ -1350,3 +1352,25 @@
+@@ -1350,3 +1352,28 @@
  Call = FunctionId → List GenericArg → List Operand → (Location → Continuation) → Continuation
 
 +data ByteSource : Type 0 where
@@ -15,6 +15,9 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  register_byte : ℕ → ByteSource
 +
 +data PrivateValue : Type 0 where
++  field_reg : Location → PrivateValue
++  mixed_value : ℕ → Location → Location → Location → PrivateValue
++  field_result : Location → PrivateValue
 +  byte_value : ℕ → PrivateValue
 +  byte_reg : ℕ → PrivateValue
 +  byte_sources : ℕ → List ByteSource → PrivateValue
@@ -33,7 +36,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1584,233 @@
+@@ -1560,3 +1587,305 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -65,6 +68,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  same_private_ty _ _ = false
 +
 +  abbrev fits_private : Ty → PrivateValue → Bool
++  fits_private (int u8) (field_reg (register (k_int u8) _)) = true
++  fits_private (int u32) (field_reg (register (k_int u32) _)) = true
++  fits_private (int u64) (field_reg (register (k_int u64) _)) = true
++  fits_private (Ty.generic i) (mixed_value j _ _ _) = eqb i j
 +  fits_private (int u8) (byte_value _) = true
 +  fits_private (int u8) (byte_reg _) = true
 +  fits_private (int u8) (selected_sources _ _) = true
@@ -156,14 +163,82 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    value ← env src
 +    only_if (fits_private ty value) (update env p (filled value))
 +
++  abbrev mixed_ty : Context → Ty → Bool
++  mixed_ty ctx (Ty.generic i) = elim (resolve_ty ctx (Ty.generic i)) [
++      some (Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args) ↦
++        elim (variants_of ctx.declarations (Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args)) [
++            some [ [ scalar (int u8), scalar (int u32), scalar (int u64) ] ] ↦ true
++          | _ ↦ false ]
++    | _ ↦ false ]
++  mixed_ty _ _ = false
++
++  abbrev mixed_input : State → PrivateEnv
++  mixed_input state id = do
++    ty ← get_elem? types id
++    loc ← state.locals id
++    only_if (fits_private ty (field_reg loc)) (field_reg loc)
++
++  abbrev field_location : PrivateEnv → Local → Ty → Option Location
++  field_location env id ty = elim (env id) [
++      some (field_reg loc) ↦ only_if (fits_private ty (field_reg loc)) loc | _ ↦ none ]
++
++  -- Copies and construction emit nothing. Only the final load may leave the slot.
++  abbrev mixed_body : Local → Ty → Body → PrivateEnv → Option PrivateEnv
++  mixed_body ptr ty (assign id (operand (copy src)) ⨾ rest) env = do
++    _ ← elim (env id) [ none ↦ some tt | _ ↦ none ]
++    t ← get_elem? types id
++    v ← env src
++    _ ← only_if (fits_private t v) tt
++    mixed_body ptr ty rest (update env id v)
++  mixed_body ptr ty (assign id (construct (Ty.generic i) zero [ copy x, copy y, copy z ]) ⨾ rest) env = do
++    _ ← elim (env id) [ none ↦ some tt | _ ↦ none ]
++    t ← get_elem? types id
++    _ ← only_if (same_private_ty ty (Ty.generic i) && same_private_ty ty t) tt
++    a ← field_location env x (int u8)
++    b ← field_location env y (int u32)
++    c ← field_location env z (int u64)
++    mixed_body ptr ty rest (update env id (mixed_value i a b c))
++  mixed_body ptr ty (block (block (assign id (operand (copy from_id)) ⨾
++      Statement.store (deref (copy q) dest_ty) (copy src) ⨾ exit (suc zero) ⨾ skip) ⨾
++      unreachable ⨾ skip) ⨾ rest) env = do
++    _ ← only_if (eqb ptr q && eqb id src) tt
++    _ ← elim (env id) [ none ↦ some tt | _ ↦ none ]
++    t ← get_elem? types id
++    v ← env from_id
++    _ ← only_if (fits_private t v) tt
++    after ← private_store (update env id v) q dest_ty src
++    mixed_body ptr ty rest after
++  mixed_body ptr ty (Statement.store (field_of (deref (copy p) t) zero write) (copy src) ⨾
++      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy w)) ⨾
++      assign dest (Rvalue.load (field_of (deref (copy q) s) zero read)) ⨾ skip) env = do
++    _ ← only_if (eqb ptr p && eqb ptr q && same_private_ty ty t && same_private_ty ty s) tt
++    _ ← only_if (eqb u w && not (eqb u v)) tt
++    _ ← elim (get_elem? types u) [ some unit ↦ some tt | _ ↦ none ]
++    _ ← elim (get_elem? types v) [ some unit ↦ some tt | _ ↦ none ]
++    _ ← elim (env dest) [ none ↦ some tt | _ ↦ none ]
++    out ← get_elem? types dest
++    ft ← get_elem? [ int u8, int u32, int u64 ] write
++    replacement ← field_location env src ft
++    result ← elim (env ptr) [
++        some (filled (mixed_value _ a b c)) ↦ do
++          old ← get_elem? [ a, b, c ] read
++          some (cond (eqb write read) replacement old)
++      | _ ↦ none ]
++    only_if (fits_private out (field_reg result)) (update env dest (field_result result))
++  mixed_body _ _ _ _ = none
++
++  abbrev private_slot : State → PrivateEnv → Local → Ty → Option PrivateEnv
++  private_slot state env p ty = do
++    _ ← elim (get_elem? types p) [ some Ty.non_null ↦ some tt | _ ↦ none ]
++    _ ← elim (state.locals p) [ none ↦ some tt | _ ↦ none ]
++    elim (env p) [ none ↦ some (update env p (vacant ty)) | _ ↦ none ]
++
 +  abbrev private_body : State → Body → PrivateEnv → Option PrivateEnv
 +  private_body _ skip env = some env
 +  private_body state (Statement.with_storage p ty body ⨾ rest) env = do
 +    _ ← only_if (same_private_ty ty (int u8) || same_private_ty ty usize || array_ty state.context ty) tt
-+    _ ← elim (get_elem? types p) [ some Ty.non_null ↦ some tt | _ ↦ none ]
-+    _ ← elim (state.locals p) [ none ↦ some tt | _ ↦ none ]
-+    _ ← elim (env p) [ none ↦ some tt | _ ↦ none ]
-+    after ← private_body state body (update env p (vacant ty))
++    initial ← private_slot state env p ty
++    after ← private_body state body initial
 +    private_body state rest (update after p expired)
 +  private_body state (assign id rhs ⨾ rest) env = do
 +    ty ← get_elem? types id
@@ -267,7 +342,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +1843,18 @@
+@@ -1589,3 +1918,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -286,7 +361,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1866,19 @@
+@@ -1597,2 +1941,25 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -294,12 +369,18 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      _ ← elim (state.locals ptr) [ none ↦ some tt | _ ↦ none ]
 +      storage ptr body live live_leave next leave state
 +    step (Statement.with_storage ptr (Ty.generic i) body) live _ next _ = λ state. do
-+      _ ← only_if (not state.in_loop) tt
++      _ ← only_if (not state.in_loop && not (live ptr)) tt
 +      dest ← elim (without (λ id. not (live id)) all_locals) [ [ id ] ↦ some id | _ ↦ none ]
-+      env ← private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (incoming_value state)
++      env ← elim (mixed_ty state.context (Ty.generic i)) [
++          true ↦ do
++            initial ← private_slot state (mixed_input state) ptr (Ty.generic i)
++            after ← mixed_body ptr (Ty.generic i) body initial
++            some (update after ptr expired)
++        | false ↦ private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (incoming_value state) ]
 +      let finish = finish_byte dest live next
 +      elim (env dest) [
 +          some (byte_value bits) ↦ finish bits state
++        | some (field_result loc) ↦ next (reclaim live (record state { locals = update state.locals dest loc }))
 +        | some (selected r xs) ↦ select_bytes r xs dest live next state
 +        | some (selected_sources r xs) ↦ do
 +            checked ← guard_index r (length xs) state
