@@ -1,0 +1,4 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn i64_shr(x: i64, n: u32) -> i64 {
+    x >> n
+}
