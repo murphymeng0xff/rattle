@@ -257,7 +257,7 @@ through two projections on one local `with_storage` slot. The patch checks the
 single-variant types `Outer { u8, Inner }` and `Inner { u32, u64 }`, matches the
 constructor copies and one initializing store, then forwards the selected scalar
 register. `NestedChainMir.antt.in` checks a valid word read and rejects missing
-initialization, wrong slots, types, variants or indices, a field write, a loop
+initialization, wrong slots, types, variants or indices, a bare field write, a loop
 and use of the pointer after the slot ends.
 
 For each command, `nested.c` compares all three results with an independent C
@@ -265,6 +265,23 @@ struct for every combination of 6 bytes, 6 words and 7 wide values. Expect
 `nested triples=252 calls=756 mismatches(u8,u32,u64)=0,0,0`.
 Only scalar arguments and results cross the C boundary. This checks field
 values, not physical layout or the aggregate ABI.
+
+## Check one local nested update
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested-write "$ANTT" "$work/results"
+```
+
+After the same initialization, `nested_write.rt` assigns `m.inner.b = next;`
+once and returns either `m.inner.b` (now `next`) or `m.inner.c` (still `z`).
+The patched Apple backend accepts three fresh `u32` copies, the same-slot
+store to `inner.b`, a unit constant and its copy, then one chained load.
+`NestedWriteMir.antt.in` checks this sequence and rejects wrong slots, types,
+variants, fields, broken copies, reused temporaries, bare and repeated writes.
+Only scalars cross the ABI. `nested_write.c` independently updates a C struct
+over 3 bytes, 6 original words, 5 wide values and 6 replacement words. Expect
+`nested_write cases=540 changed=450 calls=1080 mismatches(u32,u64)=0,0`.
 
 ## Check one local Mixed update
 

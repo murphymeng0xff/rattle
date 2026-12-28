@@ -37,7 +37,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1588,407 @@
+@@ -1560,3 +1588,431 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -304,7 +304,32 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    elim (variants_of ctx.declarations (Concrete.instance_of inner RattleLanguage.Types.GenericArgs.no_args)) [
 +        some [ [ scalar (int u32), scalar (int u64) ] ] ↦ some inner | _ ↦ none ]
 +
-+  -- Only scalar copies may precede this exact construct/store/load sequence.
++  -- The final load must be fresh even with respect to the elided construction and write.
++  abbrev nested_load : PrivateEnv → Local → Ty → List Local → Location → Location → Body → Option PrivateEnv
++  nested_load env ptr ty temps b c (
++      assign dest (Rvalue.load (field_of (field_of (deref (copy q) s) zero (suc zero)) zero read)) ⨾ skip) = do
++    _ ← only_if (eqb ptr q && same_private_ty ty s) tt
++    ts ← mixed_temps env (dest ∷ temps)
++    out ← get_elem? ts 0
++    result ← get_elem? [ b, c ] read
++    only_if (fits_private out (field_reg result)) (update (update env ptr expired) dest (field_result result))
++  nested_load _ _ _ _ _ _ _ = none
++
++  -- Accept exactly one lowered assignment to inner.b, or an immediate read.
++  abbrev nested_tail : PrivateEnv → Local → Ty → List Local → Location → Location → Body → Option PrivateEnv
++  nested_tail env ptr ty temps b c (
++      assign n1 (operand (copy src)) ⨾ assign n2 (operand (copy via1)) ⨾ assign n3 (operand (copy via2)) ⨾
++      Statement.store (field_of (field_of (deref (copy p) t) zero (suc zero)) zero zero) (copy value) ⨾
++      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy w)) ⨾ rest) = do
++    _ ← only_if (eqb ptr p && same_private_ty ty t) tt
++    _ ← only_if (eqb n1 via1 && eqb n2 via2 && eqb n3 value && eqb u w) tt
++    ts ← mixed_temps env [ n1, n2, n3, u, v ]
++    _ ← elim ts [ [ int u32, int u32, int u32, unit, unit ] ↦ some tt | _ ↦ none ]
++    replacement ← field_location env src (int u32)
++    nested_load env ptr ty (n1 ∷ n2 ∷ n3 ∷ u ∷ v ∷ temps) replacement c rest
++  nested_tail env ptr ty temps b c rest = nested_load env ptr ty temps b c rest
++
++  -- Only scalar copies may precede this exact construction and initialization.
 +  abbrev nested_body : Context → Local → Ty → ℕ → Body → PrivateEnv → Option PrivateEnv
 +  nested_body ctx ptr ty inner (assign id (operand (copy src)) ⨾ rest) env = do
 +    _ ← elim (env id) [ none ↦ some tt | _ ↦ none ]
@@ -316,24 +341,23 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      assign j (operand (copy from_i)) ⨾ assign a (operand (copy x)) ⨾ assign k (operand (copy from_j)) ⨾
 +      assign m (construct outer zero [ copy from_a, copy from_k ]) ⨾ assign n (operand (copy from_m)) ⨾
 +      block (block (assign tmp (operand (copy from_n)) ⨾ Statement.store (deref (copy p) t) (copy src) ⨾
-+        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾
-+      assign dest (Rvalue.load (field_of (field_of (deref (copy q) s) zero (suc zero)) zero read)) ⨾ skip) env = do
++        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ rest) env = do
 +    _ ← only_if (eqb i from_i && eqb j from_j && eqb a from_a && eqb k from_k &&
-+        eqb m from_m && eqb n from_n && eqb tmp src && eqb ptr p && eqb ptr q) tt
-+    _ ← only_if (same_private_ty ty outer && same_private_ty ty t && same_private_ty ty s) tt
++        eqb m from_m && eqb n from_n && eqb tmp src && eqb ptr p) tt
++    _ ← only_if (same_private_ty ty outer && same_private_ty ty t) tt
 +    let it = Ty.generic g
 +    _ ← elim (resolve_ty ctx it) [
 +        some (Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args) ↦ only_if (eqb id inner) tt
 +      | _ ↦ none ]
-+    ts ← mixed_temps env [ i, j, a, k, m, n, tmp, dest ]
-+    out ← elim ts [ [ u, v, int u8, w, l, r, h, out ] ↦
++    let temps = [ i, j, a, k, m, n, tmp ]
++    ts ← mixed_temps env temps
++    _ ← elim ts [ [ u, v, int u8, w, l, r, h ] ↦
 +        only_if (same_private_ty it u && same_private_ty it v && same_private_ty it w &&
-+          same_private_ty ty l && same_private_ty ty r && same_private_ty ty h) out | _ ↦ none ]
++          same_private_ty ty l && same_private_ty ty r && same_private_ty ty h) tt | _ ↦ none ]
 +    _ ← field_location env x (int u8)
 +    b ← field_location env y (int u32)
 +    c ← field_location env z (int u64)
-+    result ← get_elem? [ b, c ] read
-+    only_if (fits_private out (field_reg result)) (update (update env ptr expired) dest (field_result result))
++    nested_tail env ptr ty temps b c rest
 +  nested_body _ _ _ _ _ _ = none
 +
 +  abbrev private_body : State → Body → PrivateEnv → Option PrivateEnv
@@ -445,7 +469,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2021,18 @@
+@@ -1589,3 +2045,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -464,7 +488,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2044,33 @@
+@@ -1597,2 +2068,33 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt

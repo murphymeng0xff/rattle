@@ -1,0 +1,63 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Ty, assign, block, constant, construct, copy, deref, exit, field_of,
+    generic, int, load, non_null, operand, return, skip, store, u8, u32, u64, unit, unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+abbrev p : Place
+p = deref (copy 4) (generic 5)
+
+abbrev word : Place → Place
+word base = field_of (field_of base 0 1) 0 0
+
+-- Preserve the first export's four arguments. The initializer uses locals 5..11.
+abbrev accepts : Ty → Body → Bool
+accepts temp tail = elim mir.1 [
+    inner ∷ outer ∷ of_code id f ∷ rest ↦
+      let body = with_storage 4 (generic 5) (
+          assign 5 (construct (generic 0) 0 [ copy 1, copy 2 ]) ⨾ assign 6 (operand (copy 5)) ⨾
+          assign 7 (operand (copy 0)) ⨾ assign 8 (operand (copy 6)) ⨾
+          assign 9 (construct (generic 5) 0 [ copy 7, copy 8 ]) ⨾ assign 10 (operand (copy 9)) ⨾
+          block (block (assign 11 (operand (copy 10)) ⨾ store p (copy 11) ⨾
+            exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ return (copy 17) ⨾ skip in
+      let probe = record f { variables = [ non_null, generic 0, generic 0, int u8, generic 0,
+            generic 5, generic 5, generic 5, int u32, temp, int u32, unit, unit, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, inner ∷ outer ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev copies : ℕ → ℕ → ℕ → Body → Body
+copies src first via tail = assign first (operand (copy src)) ⨾ assign 13 (operand (copy via)) ⨾
+    assign 14 (operand (copy 13)) ⨾ tail
+
+abbrev write : Place → ℕ → ℕ → Body → Body
+write target src via tail = store target (copy src) ⨾ assign 15 (operand (constant unit 0)) ⨾
+    assign 16 (operand (copy via)) ⨾ tail
+
+abbrev checks : Bool
+checks =
+  let b = word p in
+  let q = word (deref (copy 5) (generic 5)) in
+  let read = assign 17 (load b) ⨾ skip in
+  let chain = copies 3 12 12 in
+  let put = write b 14 15 in
+  let valid = chain (put read) in
+  let test = accepts (int u32) in
+  let rejects : Place → Bool = λ target. not (test (chain (write target 14 15 read))) in
+  test valid && not (accepts (int u64) valid) &&
+  rejects q && rejects (word (deref (copy 4) (generic 0))) &&
+  rejects (field_of (field_of p 1 1) 0 0) && rejects (field_of (field_of p 0 1) 1 0) &&
+  rejects (field_of (field_of p 0 0) 0 0) && rejects (field_of (field_of p 0 1) 0 1) &&
+  not (test (copies 2 12 12 (put read))) && not (test (copies 3 12 1 (put read))) &&
+  not (test (copies 3 13 13 (put read))) && not (test (copies 3 17 17 (put read))) &&
+  not (test (chain (write b 13 15 read))) && not (test (chain (write b 14 16 read))) &&
+  not (test (store b (copy 3) ⨾ read)) && not (test (chain (store b (copy 14) ⨾ read))) &&
+  not (test (chain (put valid))) && not (test (chain (put (assign 17 (load q) ⨾ skip))))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none
