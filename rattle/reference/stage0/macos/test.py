@@ -777,6 +777,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
+    elif case == 'nested':
+        tag, expected = 'triples', 'nested triples=252 calls=756 mismatches(u8,u32,u64)=0,0,0'
     elif case == 'mixed_two':
         tag, expected = 'writes', (
             'mixed_two cases=160000 both_changed=102400 calls=480000 mismatches(u8,u32,u64)=0,0,0')
@@ -859,6 +861,8 @@ def main(argv=None):
                           help='compare both fields of a local u64 pair with C')
     examples.add_argument('--check-mixed', dest='compare', action='store_const', const='mixed',
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
+    examples.add_argument('--check-nested', dest='compare', action='store_const', const='nested',
+                          help='compare outer and inner fields of a local nested struct with C')
     examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
                           help='check each single-field Mixed update and both untouched fields against C')
     examples.add_argument('--check-mixed-two', dest='compare', action='store_const', const='mixed_two',

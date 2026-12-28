@@ -1,0 +1,25 @@
+#[derive(Copy)]
+pub struct Inner { pub b: u32, pub c: u64 }
+
+#[derive(Copy)]
+pub struct Outer { pub a: u8, pub inner: Inner }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_byte(x: u8, y: u32, z: u64) -> u8 {
+    let m = Outer { a: x, inner: Inner { b: y, c: z } };
+    m.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_word(x: u8, y: u32, z: u64) -> u32 {
+    let m = Outer { a: x, inner: Inner { b: y, c: z } };
+    let inner = m.inner;
+    inner.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nested_wide(x: u8, y: u32, z: u64) -> u64 {
+    let m = Outer { a: x, inner: Inner { b: y, c: z } };
+    let inner = m.inner;
+    inner.c
+}

@@ -239,6 +239,25 @@ results with an independent C struct for all 256 byte values combined with
 Only scalars cross the C boundary. This checks field reads only, not the C ABI
 for aggregates or physical layout.
 
+## Check local nested fields
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-nested "$ANTT" "$work/results"
+```
+
+Each export in `nested.rt` constructs a local `Outer` containing an `Inner`.
+`nested_byte` returns `m.a` directly. `nested_word` and `nested_wide` first bind
+`let inner = m.inner;` and then return `inner.b` or `inner.c`. In a separate
+probe, the chained reads `m.inner.b` and `m.inner.c` lowered to MIR, but the
+pinned Apple backend (`ddc716f9`) returned `none` and emitted no assembly.
+
+`nested.c` compares all three results with an independent C struct for every
+combination of 6 bytes, 6 words and 7 wide values. Expect
+`nested triples=252 calls=756 mismatches(u8,u32,u64)=0,0,0`.
+Only scalar arguments and results cross the C boundary. This checks field
+values, not physical layout or the aggregate ABI.
+
 ## Check one local Mixed update
 
 ```sh
