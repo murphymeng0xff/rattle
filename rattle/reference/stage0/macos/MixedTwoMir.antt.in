@@ -1,0 +1,63 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Place, Statement, assign, block, constant, construct, copy, deref, exit, field_of,
+    generic, int, load, loop, non_null, operand, return, skip, store, u32, u64, unit, unreachable, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep two_word's parameters, result and Mixed declaration. Slot 5 holds the
+-- aggregate; 6..7 initialize it and 8..15 cover the two writes and final load.
+abbrev accepts : Body → Bool
+accepts body = elim mir.1 [
+    decl ∷ of_code id f ∷ rest ↦
+      let probe = record f { variables = [ non_null, generic 4, generic 4, unit, unit,
+            int u64, int u64, int u64, unit, unit, int u32 ]; body = body } in
+      elim (render_exports linked mac (mir.0, decl ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev field : ℕ → Place
+field i = field_of (deref (copy 5) (generic 4)) 0 i
+
+abbrev init : Body → Body
+init tail = assign 6 (construct (generic 4) 0 [ copy 0, copy 1, copy 2 ]) ⨾
+    block (block (assign 7 (operand (copy 6)) ⨾ store (deref (copy 5) (generic 4)) (copy 7) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev writes : Place → ℕ → Place → ℕ → ℕ → Place → Body
+writes p x q y via src = store p (copy x) ⨾ assign 8 (operand (constant unit 0)) ⨾
+    assign 9 (operand (copy 8)) ⨾ assign 10 (operand (copy y)) ⨾ assign 11 (operand (copy via)) ⨾
+    assign 12 (operand (copy 11)) ⨾ store q (copy 12) ⨾ assign 13 (operand (constant unit 0)) ⨾
+    assign 14 (operand (copy 13)) ⨾ assign 15 (load src) ⨾ skip
+
+abbrev slot : Body → Statement
+slot = with_storage 5 (generic 4)
+
+abbrev test : Body → Bool
+test body = accepts (slot (init body) ⨾ return (copy 15) ⨾ skip)
+
+abbrev checks : Bool
+checks =
+  let b = field 1 in
+  let c = field 2 in
+  let update = writes b 3 c 4 10 b in
+  test update && not (accepts (slot update ⨾ return (copy 15) ⨾ skip)) &&
+  not (test (writes c 2 c 4 10 b)) &&
+  not (test (writes b 4 c 4 10 b)) && not (test (writes b 3 c 3 10 b)) &&
+  not (test (writes b 3 c 4 2 b)) && not (test (writes b 3 c 4 10 c)) &&
+  not (test (writes (field 3) 3 c 4 10 b)) && not (test (writes b 3 (field 3) 4 10 b)) &&
+  not (test (writes b 3 c 4 10 (field 3))) &&
+  not (test (writes b 3 (field_of (deref (copy 6) (generic 4)) 0 2) 4 10 b)) &&
+  not (test (writes b 3 (field_of (deref (copy 5) (generic 3)) 0 2) 4 10 b)) &&
+  not (test (writes b 3 (field_of (deref (copy 5) (generic 4)) 1 2) 4 10 b)) &&
+  not (test (store (field 0) (copy 0) ⨾ update)) &&
+  not (accepts (loop (slot (init update) ⨾ return (copy 15) ⨾ skip) ⨾ skip)) &&
+  not (accepts (slot (init update) ⨾ assign 5 (operand (copy 5)) ⨾ return (copy 15) ⨾ skip)) &&
+  not (accepts (slot (init update) ⨾ assign 1 (operand (copy 3)) ⨾ return (copy 15) ⨾ skip))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

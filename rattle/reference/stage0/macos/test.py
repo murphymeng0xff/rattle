@@ -777,6 +777,9 @@ def check_integer(directory, case, generated):
         tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
+    elif case == 'mixed_two':
+        tag, expected = 'writes', (
+            'mixed_two cases=160000 both_changed=102400 calls=480000 mismatches(u8,u32,u64)=0,0,0')
     elif case == 'mixed_conditional':
         tag, expected = 'conditional', (
             'mixed_conditional taken=1080 skipped=275400 calls=829440 mismatches(u8,u32,u64)=0,0,0')
@@ -858,6 +861,8 @@ def main(argv=None):
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
     examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
                           help='check each single-field Mixed update and both untouched fields against C')
+    examples.add_argument('--check-mixed-two', dest='compare', action='store_const', const='mixed_two',
+                          help='compare two distinct local Mixed updates with C')
     examples.add_argument('--check-mixed-conditional', dest='compare', action='store_const', const='mixed_conditional',
                           help='check a conditional u32 update and both untouched Mixed fields against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
@@ -958,7 +963,8 @@ def run_cases(args, antt, output, mir_template):
                       'rattle/bootstrap/apple/antt-project.json', 'rattle/logic/ownership',
                       'rattle/logic/linux/inputs', 'rattle/logic/assertions', 'antt/port', 'rattle/antt/port',
                       'rattle/compiler/backend/refinement/behavior'])
-        mixed_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir'}.get(case)
+        mixed_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
+                       'mixed_two': 'MixedTwoMir'}.get(case)
         if not example or case == 'education_index' or mixed_probe:
             run(directory, 'patch', ['/usr/bin/git', 'apply', '--no-index', '--whitespace=error',
                 str(Path(__file__).resolve().with_name('storage.patch'))], cwd=back)

@@ -272,6 +272,30 @@ live locals before rendering the original exports. Only scalar arguments and
 results cross the boundary. This tests neither physical layout nor an aggregate
 C ABI, and does not check the generated proof.
 
+## Check two distinct local Mixed updates
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-mixed-two "$ANTT" "$work/results"
+```
+
+`storage.patch` recognizes two straight-line stores to distinct fields of one
+initialized private `Mixed`, with the three copies of the second input and the
+unit temporaries emitted by lowering. A single final load selects either new
+register or the original untouched field. Only that scalar may be live on exit.
+`MixedTwoMir.antt.in` checks a positive control and rejects repeated writes to
+the same field, a third store, broken copies, wrong types, slots, variants or
+indices, missing initialization, loops, pointer escape and extra live locals.
+
+The three exports write `b: u32` then `c: u64` and separately return `b`, `c`
+and the unchanged `a: u8`. `mixed_two.c` compares them with C struct assignments
+for every byte and five independent choices for each old and new word and wide
+value. Only scalars cross the ABI. Expected output:
+
+```text
+mixed_two cases=160000 both_changed=102400 calls=480000 mismatches(u8,u32,u64)=0,0,0
+```
+
 ## Check a conditional local Mixed update
 
 ```sh

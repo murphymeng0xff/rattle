@@ -37,7 +37,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1588,341 @@
+@@ -1560,3 +1588,364 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -235,6 +235,29 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +          some (cond (eqb write read) replacement old)
 +      | _ ↦ none ]
 +    only_if (fits_private out (field_reg result)) (update env dest (field_result result))
++  -- Two distinct writes, with exactly the lowered copy chain between them.
++  mixed_body ptr ty (Statement.store (field_of (deref (copy p) t) zero i) (copy x) ⨾
++      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy w)) ⨾
++      assign n1 (operand (copy y)) ⨾ assign n2 (operand (copy via1)) ⨾ assign n3 (operand (copy via2)) ⨾
++      Statement.store (field_of (deref (copy q) s) zero j) (copy value) ⨾
++      assign h (operand (constant unit zero)) ⨾ assign k (operand (copy from_h)) ⨾
++      assign dest (Rvalue.load (field_of (deref (copy r) z) zero read)) ⨾ skip) env = do
++    _ ← only_if (eqb ptr p && eqb ptr q && eqb ptr r && not (eqb i j)) tt
++    _ ← only_if (same_private_ty ty t && same_private_ty ty s && same_private_ty ty z) tt
++    _ ← only_if (eqb u w && eqb h from_h && eqb n1 via1 && eqb n2 via2 && eqb n3 value) tt
++    ts ← mixed_temps env [ u, v, n1, n2, n3, h, k, dest ]
++    ti ← get_elem? [ int u8, int u32, int u64 ] i
++    tj ← get_elem? [ int u8, int u32, int u64 ] j
++    first ← field_location env x ti
++    second ← field_location env y tj
++    let temp = field_reg second
++    out ← elim ts [
++        [ unit, unit, a, b, c, unit, unit, result_ty ] ↦
++          only_if (fits_private a temp && fits_private b temp && fits_private c temp) result_ty | _ ↦ none ]
++    old ← elim (env ptr) [
++        some (filled (mixed_value _ a b c)) ↦ get_elem? [ a, b, c ] read | _ ↦ none ]
++    let result = cond (eqb read j) second (cond (eqb read i) first old)
++    only_if (fits_private out (field_reg result)) (update env dest (field_result result))
 +  -- if flag == 1 { m.b = next; }  A miss exits the inner block; a hit exits both.
 +  mixed_body ptr ty (block (block (
 +      assign f1 (operand (copy flag)) ⨾ assign f2 (operand (copy from1)) ⨾
@@ -379,7 +402,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +1955,18 @@
+@@ -1589,3 +1978,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -398,7 +421,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +1978,29 @@
+@@ -1597,2 +2001,29 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
