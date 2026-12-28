@@ -26,7 +26,9 @@ INTEGER_CHECKS = {
     'zero_extend': ('calls', 22),
     'i64_shr': ('calls', 960),
     'u64_shr': ('calls', 960),
+    'checked_u64_shr': ('calls', 180),
 }
+INTEGER_EXPORTS = (*INTEGER_CHECKS, 'u64_shr_valid')
 SIXTEEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 61]
 THIRTY_TWO = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
@@ -757,12 +759,20 @@ def check_integer(directory, case, generated):
     host = Path(__file__).resolve().with_name(case + '.c')
     run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), generated,
                             '-o', 'compare'], timeout=30)
-    if case in ('i64_shr', 'u64_shr'):
+    if case in ('i64_shr', 'u64_shr', 'checked_u64_shr'):
         instruction = 'asr' if case == 'i64_shr' else 'lsr'
         code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'compare'])
         body = code.partition(f'\n_{case}:\n')[2].partition('\n_')[0]
         require(re.search(rf'\b{instruction}\s+x\d+,\s*x\d+,\s*x\d+\b', body),
                 f'{case}: missing 64-bit register {instruction}; see code.out')
+        if case == 'checked_u64_shr':
+            # Only the unsigned n < 64 branch may reach the register shift.
+            guard = re.match(r'\w+\s+mov\s+w(\d+), #0x40\s+\w+\s+cmp\s+w1, w\1\s+'
+                             r'\w+\s+b\.lo\s+(0x\w+)\s+\w+\s+mov\s+x(\d+), #0x0\s+'
+                             r'\w+\s+mov\s+x0, x\3\s+\w+\s+ret\s+'
+                             r'(\w+)\s+mov\s+w(\d+), w1\s+\w+\s+lsr\s+x\d+, x0, x\5\b', body)
+            require(guard and int(guard[2], 16) == int(guard[4], 16),
+                    f'{case}: expected out-of-range return before lsr; see code.out')
     tag, count = INTEGER_CHECKS[case]
     result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
     require(result == f'{case} {tag}={count} mismatches=0', result)
@@ -779,7 +789,7 @@ def check_integers(args, antt, output):
             run(batch, 'assemble', ['/usr/bin/clang', '-arch', 'arm64', '-c', 'generated.s',
                                     '-o', 'generated.o'], timeout=30)
             symbols = run(batch, 'symbols', ['/usr/bin/nm', '-gUj', 'generated.o'])
-            require(sorted(symbols.splitlines()) == sorted('_' + name for name in INTEGER_CHECKS),
+            require(sorted(symbols.splitlines()) == sorted('_' + name for name in INTEGER_EXPORTS),
                     'unexpected exports; see batch/symbols.out')
         for case, (_, count) in INTEGER_CHECKS.items():
             stage = f'C check {case}' if args.check_integers_batch else case
@@ -816,6 +826,8 @@ def main(argv=None):
                           help='check signed i64 arithmetic right shifts against floor division')
     examples.add_argument('--check-u64-shr', dest='compare', action='store_const', const='u64_shr',
                           help='check unsigned u64 logical right shifts against unsigned division')
+    examples.add_argument('--check-u64-shr-range', dest='compare', action='store_const', const='checked_u64_shr',
+                          help='check u64 right shift status and value at the count boundary')
     examples.add_argument('--check-i64-lt', dest='compare', action='store_const', const='i64_lt',
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-u64-lt', dest='compare', action='store_const', const='u64_lt',

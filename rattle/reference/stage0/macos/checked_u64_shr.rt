@@ -1,0 +1,9 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn u64_shr_valid(n: u32) -> u8 {
+    if n < 64 { 1 } else { 0 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn checked_u64_shr(x: u64, n: u32) -> u64 {
+    if n < 64 { x >> n } else { 0 }
+}
