@@ -2188,6 +2188,28 @@ In separate local synthetic measurements, each idle queue was observed for
 from 40 to 0 in both cases. These figures cover only response bodies and DOM
 mutations in those runs. Requests and response headers still use network traffic.
 
+### Local revocation timing and pilot checks
+
+In six local runs at `855d0f36a6a85459db4f3c4222d61354d04afffc` with the
+student page visible, playback paused and the media source cleared 27.5–482.6 ms
+after the teacher clicked Revoke (median 256.3 ms). From the start of the next
+student poll to source removal took 2.0–6.9 ms. All six post-revocation media
+requests returned `403`. These timings describe the sample, not a latency bound.
+
+In two separate runs, navigating away and going Back created a new student
+document each time. The control retained permission to play. When the teacher
+revoked approval while the student was away, the first observation about 254 ms
+after going Back showed no permit, paused playback, an empty source and no new
+media reads. That observation does not establish what appeared in the first frame.
+
+Ordinary tab switches in Orca left the student page `visible`. Navigating away
+made it `hidden`, but Back rebuilt the page. Three pilot checks remain open:
+revoke while the same student tab is genuinely hidden, restore the previous
+document from the back/forward cache, and repeat both cases on a managed iPad.
+For each case, confirm the document identity and visibility transitions, then
+check for stale playback or new media reads from the moment of return. The
+revoked page should have no permit, paused playback and an empty source.
+
 ## What is checked by the default regression
 
 1. [Baseline](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
