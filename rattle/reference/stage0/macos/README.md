@@ -231,6 +231,23 @@ both `int32_t` limits, their immediate neighbors, `-123456789`, `-1`, zero,
 linked `_widen`, `sxtw x1, w0` sign-extends the argument before `mov x0, x1`
 and `ret` return the 64-bit value.
 
+## Unsigned u32 to u64 widening
+
+From the repository root with `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-zero-extend "$ANTT" "$work/results"
+/usr/bin/otool -tvV "$work/results/zero_extend/compare" | grep -A3 -E '^_(with_high_bits|zero_extend):'
+```
+
+`zero_extend.c` checks the full result of `zero_extend.rt` against `(uint64_t)x`
+for 11 inputs including zero, both sides of the bit 31 transition and `UINT32_MAX`.
+An ordinary C call can leave the upper half of `x0` clear, masking a missing
+zero extension. The second call uses `orr` to set those bits to ones and `b`
+to tail-call the same export. In `_zero_extend`, `mov w1, w0` clears the upper
+half of `x1` before `mov x0, x1`. Success prints `zero_extend calls=22 mismatches=0`.
+
 ## Checked signed narrowing
 
 From the repository root with `ANTT` set as above:

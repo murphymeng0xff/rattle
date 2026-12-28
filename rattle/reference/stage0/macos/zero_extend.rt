@@ -1,0 +1,4 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn zero_extend(x: u32) -> u64 {
+    x as u64
+}

@@ -752,6 +752,8 @@ def main(argv=None):
                           help='compare signed i64 less-than with C')
     examples.add_argument('--check-widen', dest='compare', action='store_const', const='widen',
                           help='compare signed i32 to i64 widening with C')
+    examples.add_argument('--check-zero-extend', dest='compare', action='store_const', const='zero_extend',
+                          help='check u32 to u64 widening against C for ordinary and high-bit-set calls')
     examples.add_argument('--check-narrow', dest='compare', action='store_const', const='checked_narrow',
                           help='compare checked i64 to i32 narrowing with C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
@@ -863,7 +865,7 @@ def main(argv=None):
                 run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), 'generated.s',
                                         '-o', 'compare'], timeout=30)
                 tag, count = {'i64_lt': ('pairs', 81), 'widen': ('values', 9),
-                              'checked_narrow': ('values', 11)}[case]
+                              'zero_extend': ('calls', 22), 'checked_narrow': ('values', 11)}[case]
                 result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
                 require(result == f'{case} {tag}={count} mismatches=0', result)
                 print(result)
