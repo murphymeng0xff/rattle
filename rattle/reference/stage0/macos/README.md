@@ -214,6 +214,23 @@ signed `<` for all ordered pairs, including equality, drawn from the two
 `-2^32`, zero and `2^32`. The last three share their low 32 bits, so a
 truncated comparison fails. Success prints `i64_lt pairs=81 mismatches=0`.
 
+## Signed i32 to i64 widening
+
+From the repository root with `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-widen "$ANTT" "$work/results"
+/usr/bin/otool -tvV "$work/results/widen/compare" | grep -A3 '^_widen:'
+```
+
+The unpatched `APPLE` snapshot renders `widen.rt` (`x as i64`). Apple clang
+links it with `widen.c`, which compares the full result with `(int64_t)x` for
+both `int32_t` limits, their immediate neighbors, `-123456789`, `-1`, zero,
+`1` and `123456789`. Success prints `widen values=9 mismatches=0`. In the
+linked `_widen`, `sxtw x1, w0` sign-extends the argument before `mov x0, x1`
+and `ret` return the 64-bit value.
+
 ## Fixed stdout example
 
 [`stdout.rt`](stdout.rt) calls `core::darwin::write` once on fd 1. A full write

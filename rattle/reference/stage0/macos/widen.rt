@@ -1,0 +1,4 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn widen(x: i32) -> i64 {
+    x as i64
+}
