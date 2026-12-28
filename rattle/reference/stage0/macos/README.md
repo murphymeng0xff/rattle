@@ -246,11 +246,22 @@ work=$(mktemp -d)
 /usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-mixed-write "$ANTT" "$work/results"
 ```
 
-This applies `storage.patch` to the pinned Apple backend. `updated`, `kept_byte`
-and `kept_wide` each initialize a private `Mixed`, replace its middle word and
-read one field. The C caller varies the old and new words independently over
-five values each, with all 256 bytes and six wide values. Expect
-`mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0`.
+This applies `storage.patch` to the pinned Apple backend. Each export initializes
+a private `Mixed`, replaces one field and returns one field. For each write the
+C caller checks the updated value and both untouched fields in separate calls.
+The middle-word check varies the old and new words independently over five
+values each, with all 256 bytes and six wide values.
+
+For first- and last-field writes, C updates its own local struct over six bytes,
+five words and eight wide values, including both sides of the 32-bit boundary.
+The replacement ranges independently over the corresponding set. `changed`
+counts cases where the replacement differs from the original field. Expect:
+
+```text
+mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0
+mixed_write u8 cases=1440 changed=1200 calls=4320 mismatches(u8,u32,u64)=0,0,0
+mixed_write u64 cases=1920 changed=1680 calls=5760 mismatches(u8,u32,u64)=0,0,0
+```
 
 The patch tracks register values for a non-generic named type with one
 `(u8, u32, u64)` variant. It forwards one field store to one final load,

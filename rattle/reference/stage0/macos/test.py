@@ -778,7 +778,10 @@ def check_integer(directory, case, generated):
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
     elif case == 'mixed_write':
-        tag, expected = 'writes', 'mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0'
+        tag, expected = 'writes', (
+            'mixed_write cases=38400 calls=115200 mismatches(u8,u32,u64)=0,0,0\n'
+            'mixed_write u8 cases=1440 changed=1200 calls=4320 mismatches(u8,u32,u64)=0,0,0\n'
+            'mixed_write u64 cases=1920 changed=1680 calls=5760 mismatches(u8,u32,u64)=0,0,0')
     else:
         tag, count = INTEGER_CHECKS[case]
         expected = f'{case} {tag}={count} mismatches=0'
@@ -851,7 +854,7 @@ def main(argv=None):
     examples.add_argument('--check-mixed', dest='compare', action='store_const', const='mixed',
                           help='compare the u8, u32 and u64 fields of a local Mixed with C')
     examples.add_argument('--check-mixed-write', dest='compare', action='store_const', const='mixed_write',
-                          help='check a local Mixed update and both adjacent fields against C')
+                          help='check each single-field Mixed update and both untouched fields against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')

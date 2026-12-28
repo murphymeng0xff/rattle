@@ -21,3 +21,45 @@ pub extern "C" fn kept_wide(x: u8, y: u32, z: u64, next: u32) -> u64 {
     m.b = next;
     m.c
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn byte_after_byte(x: u8, y: u32, z: u64, next: u8) -> u8 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.a = next;
+    m.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn word_after_byte(x: u8, y: u32, z: u64, next: u8) -> u32 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.a = next;
+    m.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wide_after_byte(x: u8, y: u32, z: u64, next: u8) -> u64 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.a = next;
+    m.c
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn byte_after_wide(x: u8, y: u32, z: u64, next: u64) -> u8 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.c = next;
+    m.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn word_after_wide(x: u8, y: u32, z: u64, next: u64) -> u32 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.c = next;
+    m.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wide_after_wide(x: u8, y: u32, z: u64, next: u64) -> u64 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    m.c = next;
+    m.c
+}
