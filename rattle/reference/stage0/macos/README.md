@@ -207,9 +207,20 @@ work=$(mktemp -d)
 ```
 
 `pair_first` and `pair_second` each take two `u64` arguments, construct a local
-`Pair` and return one `u64` field. `pair.c` checks both results against a C
-struct for all ordered pairs of six values. Expect `pair pairs=36 calls=72 mismatches=0`.
-Only scalars cross the C boundary; this checks neither aggregate ABI nor physical layout.
+`Pair` with two `u64` fields and return one field. `pair.c` checks both results
+against a C struct for all ordered pairs of six values. The native run passed:
+`pair pairs=36 calls=72 mismatches=0`. Only scalars cross the C boundary.
+
+Separate probes tested the same `Pair` by value. For exported functions,
+`check_export` in `Crates.antt` rejected both a `Pair` parameter and a `Pair`
+return type before machine code generation.
+
+In one probe an internal helper took a `Pair` by value; in another it returned
+one by value. Each case passed all 72 native comparisons. Both calls appeared
+as `Syntax.call` in MIR, but the Apple scalar generator inlined them before
+clang ran.
+These checks do not verify aggregate passing across a native call, the C ABI
+for aggregates, or physical layout.
 
 ## Run all eight integer checks
 
