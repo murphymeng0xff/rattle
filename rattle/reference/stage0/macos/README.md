@@ -272,6 +272,28 @@ live locals before rendering the original exports. Only scalar arguments and
 results cross the boundary. This tests neither physical layout nor an aggregate
 C ABI, and does not check the generated proof.
 
+## Check a conditional local Mixed update
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-mixed-conditional "$ANTT" "$work/results"
+```
+
+The pinned Apple backend with `storage.patch` recognizes the nested blocks for
+`if flag == 1 { m.b = next; }` followed by one scalar field load. Only the
+`u32` result needs a branch: it selects the replacement on equality and the
+original register otherwise. The `u8` and `u64` loads keep their original values.
+`MixedConditionalMir.antt.in` checks a positive control and malformed MIR before
+rendering the three exports. The slot must be initialized, outside a loop, and
+dead on exit with only the loaded scalar live. No aggregate crosses the C ABI.
+
+The C reference checks every byte flag against a cross product of boundary
+values, including equal and distinct old and new words. Expected output:
+
+```text
+mixed_conditional taken=1080 skipped=275400 calls=829440 mismatches(u8,u32,u64)=0,0,0
+```
+
 ## Run all eight integer checks
 
 With `ANTT` set as above, use a fresh output directory:

@@ -1,0 +1,23 @@
+#[derive(Copy)]
+pub struct Mixed { pub a: u8, pub b: u32, pub c: u64 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional_word(x: u8, y: u32, z: u64, next: u32, flag: u8) -> u32 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    if flag == 1 { m.b = next; }
+    m.b
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional_byte(x: u8, y: u32, z: u64, next: u32, flag: u8) -> u8 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    if flag == 1 { m.b = next; }
+    m.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional_wide(x: u8, y: u32, z: u64, next: u32, flag: u8) -> u64 {
+    let mut m = Mixed { a: x, b: y, c: z };
+    if flag == 1 { m.b = next; }
+    m.c
+}
