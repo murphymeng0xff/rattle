@@ -197,6 +197,20 @@ offline archives passed. Build output stayed absent and the occupied-output
 fixture stayed unchanged. Machine-local JSON, stderr and exit-status evidence
 remain in authorized scratch, with no generated evidence committed.
 
+## Check local Pair fields
+
+With `ANTT` set as above, run this standalone check:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-pair "$ANTT" "$work/results"
+```
+
+`pair_first` and `pair_second` each take two `u64` arguments, construct a local
+`Pair` and return one `u64` field. `pair.c` checks both results against a C
+struct for all ordered pairs of six values. Expect `pair pairs=36 calls=72 mismatches=0`.
+Only scalars cross the C boundary; this checks neither aggregate ABI nor physical layout.
+
 ## Run all eight integer checks
 
 With `ANTT` set as above, use a fresh output directory:

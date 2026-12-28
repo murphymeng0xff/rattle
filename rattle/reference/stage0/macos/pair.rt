@@ -1,0 +1,14 @@
+#[derive(Copy)]
+pub struct Pair { pub a: u64, pub b: u64 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pair_first(x: u64, y: u64) -> u64 {
+    let p = Pair { a: x, b: y };
+    p.a
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pair_second(x: u64, y: u64) -> u64 {
+    let p = Pair { a: x, b: y };
+    p.b
+}

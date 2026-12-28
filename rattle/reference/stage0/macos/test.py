@@ -773,9 +773,13 @@ def check_integer(directory, case, generated):
                              r'(\w+)\s+mov\s+w(\d+), w1\s+\w+\s+lsr\s+x\d+, x0, x\5\b', body)
             require(guard and int(guard[2], 16) == int(guard[4], 16),
                     f'{case}: expected out-of-range return before lsr; see code.out')
-    tag, count = INTEGER_CHECKS[case]
+    if case == 'pair':
+        tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
+    else:
+        tag, count = INTEGER_CHECKS[case]
+        expected = f'{case} {tag}={count} mismatches=0'
     result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
-    require(result == f'{case} {tag}={count} mismatches=0', result)
+    require(result == expected, result)
     print(result)
 
 
@@ -838,6 +842,8 @@ def main(argv=None):
                           help='check u32 to u64 widening against C for ordinary and high-bit-set calls')
     examples.add_argument('--check-narrow', dest='compare', action='store_const', const='checked_narrow',
                           help='compare checked i64 to i32 narrowing with C')
+    examples.add_argument('--check-pair', dest='compare', action='store_const', const='pair',
+                          help='compare both fields of a local u64 pair with C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
