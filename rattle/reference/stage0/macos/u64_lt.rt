@@ -1,0 +1,4 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn u64_lt(a: u64, b: u64) -> i32 {
+    (a < b) as i32
+}

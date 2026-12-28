@@ -750,6 +750,8 @@ def main(argv=None):
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument('--check-i64-lt', dest='compare', action='store_const', const='i64_lt',
                           help='compare signed i64 less-than with C')
+    examples.add_argument('--check-u64-lt', dest='compare', action='store_const', const='u64_lt',
+                          help='compare unsigned u64 less-than with C')
     examples.add_argument('--check-widen', dest='compare', action='store_const', const='widen',
                           help='compare signed i32 to i64 widening with C')
     examples.add_argument('--check-zero-extend', dest='compare', action='store_const', const='zero_extend',
@@ -864,8 +866,9 @@ def main(argv=None):
                 host = Path(__file__).resolve().with_name(case + '.c')
                 run(directory, 'link', ['/usr/bin/clang', '-arch', 'arm64', str(host), 'generated.s',
                                         '-o', 'compare'], timeout=30)
-                tag, count = {'i64_lt': ('pairs', 81), 'widen': ('values', 9),
-                              'zero_extend': ('calls', 22), 'checked_narrow': ('values', 11)}[case]
+                tag, count = {'i64_lt': ('pairs', 81), 'u64_lt': ('pairs', 121),
+                              'widen': ('values', 9), 'zero_extend': ('calls', 22),
+                              'checked_narrow': ('values', 11)}[case]
                 result = run(directory, tag, ['/usr/bin/arch', '-arm64', './compare'])
                 require(result == f'{case} {tag}={count} mismatches=0', result)
                 print(result)

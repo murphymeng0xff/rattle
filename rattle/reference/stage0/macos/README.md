@@ -214,6 +214,22 @@ signed `<` for all ordered pairs, including equality, drawn from the two
 `-2^32`, zero and `2^32`. The last three share their low 32 bits, so a
 truncated comparison fails. Success prints `i64_lt pairs=81 mismatches=0`.
 
+## Unsigned u64 less-than
+
+From the repository root with `ANTT` set as above:
+
+```sh
+work=$(mktemp -d)
+/usr/bin/python3 -I rattle/reference/stage0/macos/test.py --check-u64-lt "$ANTT" "$work/results"
+/usr/bin/otool -tvV "$work/results/u64_lt/compare" | grep -A7 '^_u64_lt:'
+```
+
+`u64_lt.c` checks `(a < b) as i32` against C's `uint64_t` comparison for all
+121 ordered pairs of 11 values, including equality, zero, `UINT64_MAX` and
+both sides of `2^63`. Some pairs differ only in their high or low 32 bits.
+Success prints `u64_lt pairs=121 mismatches=0`. Look for `cmp x0, x1`
+followed by the unsigned branch `b.lo` in `_u64_lt`.
+
 ## Signed i32 to i64 widening
 
 From the repository root with `ANTT` set as above:
