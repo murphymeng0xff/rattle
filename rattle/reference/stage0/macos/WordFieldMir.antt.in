@@ -1,0 +1,80 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, field_of, generic, int, load, loop, non_null, operand, raw_pointer,
+    return, skip, store, u8, u32, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep field_first's signature and generic table. Slot 2 holds M, 3..5
+-- build the array, 6..8 initialize M, 12 is scratch and 15 is the result.
+abbrev accepts : List (List Ty) → Ty → Ty → Body → Bool
+accepts variants slot array body = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦
+      let wrapper = of_type tid (record decl { variants = variants }) in
+      let probe = record f { variables = [ slot, array, array, array, generic 4, generic 4,
+            generic 4, usize, usize, usize, non_null, raw_pointer, usize, int u32, int u32 ];
+            body = body } in
+      elim (render_exports linked mac (mir.0, wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev init : Ty → ℕ → ℕ → ℕ → Place → Body → Body
+init array y src variant target tail =
+    assign 3 (construct array 0 [ copy 0, copy y ]) ⨾ assign 4 (operand (copy 3)) ⨾
+    assign 5 (operand (copy 4)) ⨾ assign 6 (construct (generic 4) variant [ copy src ]) ⨾
+    assign 7 (operand (copy 6)) ⨾
+    block (block (assign 8 (operand (copy 7)) ⨾ store target (copy 8) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev read : Operand → Place → Place → ℕ → ℕ → Ty → Body
+read index p q src scratch t =
+    assign 9 (operand index) ⨾ assign 10 (operand (copy 9)) ⨾ assign 11 (operand (copy 10)) ⨾
+    assign 12 (address_of (element_of p (copy 11))) ⨾
+    assign 13 (address_of (deref (copy 12) (int u32))) ⨾ assign 14 (operand (copy src)) ⨾
+    assign 12 (address_of (element_of q (copy 14))) ⨾ assign 15 (load (deref (copy scratch) t)) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 2 in
+  let t = generic 4 in
+  let p = deref (copy 2) t in
+  let q = deref (copy 12) t in
+  let field = field_of p 0 0 in
+  let word = int u32 in
+  let build = init a 1 5 0 p in
+  let get : Operand → Body = λ idx. read idx field field 10 12 word in
+  let index = constant usize 0 in
+  let first = get index in
+  let valid = build first in
+  let slot = with_storage 2 t in
+  let wrap : Body → Body = λ b. slot b ⨾ return (copy 15) ⨾ skip in
+  let test = accepts [ [ a ] ] non_null a in
+  let ok : Body → Bool = λ b. test (wrap b) in
+  let project : Place → Place → Bool = λ x y. ok (build (read index x y 10 12 word)) in
+  ok valid && ok (build (get (constant usize 1))) &&
+  not (accepts [ [ a ], [] ] non_null a (wrap valid)) &&
+  not (accepts [ [ word ] ] non_null a (wrap valid)) &&
+  not (accepts [ [ a ] ] raw_pointer a (wrap valid)) &&
+  not (accepts [ [ a ] ] non_null t (wrap (init t 1 5 0 p first))) &&
+  not (ok first) && not (ok (init a 1 5 0 q first)) && not (ok (init a 1 5 1 p first)) &&
+  not (ok (init a 1 4 0 p first)) && not (ok (init a 16 5 0 p first)) &&
+  not (ok (assign 16 (operand (constant word 4294967296)) ⨾ init a 16 5 0 p first)) &&
+  not (ok (build (get (constant usize 2)))) && not (ok (build (get (copy 0)))) &&
+  not (ok (build (get (constant word 0)))) &&
+  not (project p field) && not (project field p) && not (project (field_of q 0 0) field) &&
+  not (project field (field_of (deref (copy 2) a) 0 0)) &&
+  not (project (field_of p 1 0) field) && not (project field (field_of p 0 1)) &&
+  not (ok (build (read index field field 9 12 word))) &&
+  not (ok (build (read index field field 10 2 word))) &&
+  not (ok (build (read index field field 10 12 (int u8)))) &&
+  not (ok (build (store (element_of field index) (copy 0) ⨾ first))) &&
+  not (test (loop (slot valid ⨾ skip) ⨾ return (copy 15) ⨾ skip)) &&
+  not (test (slot valid ⨾ return (copy 2) ⨾ skip))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

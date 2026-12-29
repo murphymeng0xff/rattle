@@ -804,6 +804,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'pairs', 'pair pairs=36 calls=72 mismatches=0'
     elif case == 'words':
         tag, expected = 'words', 'words pairs=64 calls=256 mismatches=0'
+    elif case == 'word_field':
+        tag, expected = 'word_field', 'word_field pairs=64 calls=256 mismatches=0'
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
     elif case == 'nested':
@@ -1048,6 +1050,8 @@ def main(argv=None):
                           help='check a conditional u32 update and both untouched Mixed fields against C')
     examples.add_argument('--check-words', dest='compare', action='store_const', const='words',
                           help='compare constant reads of local u32 pairs with C')
+    examples.add_argument('--check-word-field', dest='compare', action='store_const', const='word_field',
+                          help='compare direct constant reads of a local [u32; 2] field with C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
@@ -1160,7 +1164,8 @@ def run_cases(args, antt, output, mir_template):
         integer = args.check_integers_batch or bool(args.compare)
         example = args.example or args.check_education_index or args.check_education_modules or integer
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
-                         'mixed_two': 'MixedTwoMir', 'words': 'WordsMir', **NESTED}.get(case)
+                         'mixed_two': 'MixedTwoMir', 'words': 'WordsMir',
+                         'word_field': 'WordFieldMir', **NESTED}.get(case)
         apple = prepare_apple(directory, core=example or args.check_pick,
                               patch=not example or case == 'education_index' or storage_probe)
         if example:

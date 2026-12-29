@@ -1,0 +1,26 @@
+#[derive(Copy)]
+pub struct M { pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_first(x: u32, y: u32) -> u32 {
+    let m = M { words: [x, y] };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_last(x: u32, y: u32) -> u32 {
+    let m = M { words: [x, y] };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_field_first(i: usize) -> u32 {
+    let m = M { words: [2147483649, 4294967295] };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_field_last(i: usize) -> u32 {
+    let m = M { words: [2147483649, 4294967295] };
+    m.words[1]
+}

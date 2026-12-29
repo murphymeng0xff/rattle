@@ -2693,8 +2693,27 @@ of the same slot and constant `usize` index. It checks both sources, including
 the unselected lane, and forwards only the final `u32` load. `WordsMir.antt.in`
 requires both indices to render and rejects malformed slots, sources, types,
 projection chains and out-of-range indices before emitting the original exports.
-This path does not support runtime indices, element writes, array fields or
-an aggregate calling convention.
+
+For direct reads of a local array field, choose a new output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-word-field "$ANTT" "$OUT"
+```
+
+`word_field.rt` returns `m.words[0]` or `m.words[1]` from a local single-variant
+`M { words: [u32; 2] }` initialized with two parameters or two literals.
+`word_field.c` compares all four scalar exports against an independent C struct
+for 64 ordered pairs, including high-bit patterns and `UINT32_MAX`. Expect
+`word_field pairs=64 calls=256 mismatches=0`.
+
+`storage.patch` checks the single-field declaration, the array constructor and
+both copies into the wrapper, then checks the initializing store and both
+`element_of(field_of(...))` projections against the same slot and type.
+`WordFieldMir.antt.in` exercises both indices and rejects malformed declarations,
+sources, copies, stores, projections, pointer escape and invalid indices.
+These word checks cover constant reads only. Extracting the array into a second
+local, runtime indices, writes, physical layout and aggregate ABI are outside
+their scope.
 
 For `[u8; N]` with known values and `N` from 1 through 8, 16 or 32, the patched backend
 also accepts a runtime `usize` register. Run the focused export check from the

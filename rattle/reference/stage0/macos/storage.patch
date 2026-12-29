@@ -38,7 +38,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1589,516 @@
+@@ -1560,3 +1589,551 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -301,41 +301,76 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    | some (word_bits n) ↦ some (word_bits n)
 +    | _ ↦ none ]
 +
-+  -- Match the complete initializer and both projections. The frontend reuses
-+  -- the non-null scratch pointer; all other temporaries must be distinct.
-+  abbrev word_body : Local → Ty → Local → Body → PrivateEnv → Option PrivateEnv
-+  word_body ptr ty dest (assign id (operand (copy src)) ⨾ rest) env = do
-+    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
-+    v ← word_source env src
-+    word_body ptr ty dest rest (update env id v)
-+  word_body ptr ty dest (assign id (operand (constant (int u32) n)) ⨾ rest) env = do
-+    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
-+    _ ← only_if (ltb n 4294967296) tt
-+    word_body ptr ty dest rest (update env id (word_bits n))
-+  word_body ptr ty dest (
-+      assign a (construct t zero [ copy x, copy y ]) ⨾ assign b (operand (copy a1)) ⨾
++  -- Distinguish a bare pair from a named single-variant wrapper by declaration.
++  abbrev word_field : Context → Ty → Option Bool
++  word_field ctx ty = do
++    root ← resolve_ty ctx ty
++    elim root [
++        Concrete.array_of (scalar (int u32)) (suc (suc zero)) ↦ some false
++      | Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args ↦
++          elim (variants_of ctx.declarations (Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args)) [
++              some [ [ Concrete.array_of (scalar (int u32)) (suc (suc zero)) ] ] ↦ some true
++            | _ ↦ none ]
++      | _ ↦ none ]
++
++  abbrev word_base : Bool → Local → Ty → Place → Bool
++  word_base false ptr ty (deref (copy p) t) = eqb ptr p && same_private_ty ty t
++  word_base true ptr ty (field_of (deref (copy p) t) zero zero) = eqb ptr p && same_private_ty ty t
++  word_base _ _ _ _ = false
++
++  -- Consume the two array copies and the wrapper constructor before the
++  -- common store. Reserve the array locals against reuse in the rest of MIR.
++  abbrev wrap_words : Context → PrivateEnv → Local → Ty → Body → Option (PrivateEnv × Local × Ty × Body)
++  wrap_words ctx env a t (assign b (operand (copy a1)) ⨾ assign c (operand (copy b1)) ⨾
++      assign d (construct outer zero [ copy c1 ]) ⨾ rest) = do
++    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1) tt
++    _ ← elim (resolve_ty ctx t) [ some (Concrete.array_of (scalar (int u32)) (suc (suc zero))) ↦ some tt | _ ↦ none ]
++    ts ← mixed_temps env [ a, b, c ]
++    _ ← elim ts [ [ ta, tb, tc ] ↦ only_if (same_private_ty t ta && same_private_ty t tb && same_private_ty t tc) tt
++                 | _ ↦ none ]
++    some (update (update (update env a expired) b expired) c expired, d, outer, rest)
++  wrap_words _ _ _ _ _ = none
++
++  -- The frontend reuses the non-null scratch pointer for the second address.
++  abbrev word_store : Bool → Local → Ty → Local → Local → Ty → Body → PrivateEnv → Option ℕ
++  word_store field ptr ty dest a t (
++      assign b (operand (copy a1)) ⨾
 +      block (block (assign c (operand (copy b1)) ⨾ Statement.store (deref (copy p) s) (copy c1) ⨾
 +        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾
 +      assign i (operand (constant usize k)) ⨾ assign j (operand (copy i1)) ⨾ assign l (operand (copy j1)) ⨾
-+      assign r (address_of (element_of (deref (copy q) u) (copy l1))) ⨾
++      assign r (address_of (element_of q (copy l1))) ⨾
 +      assign h (address_of (deref (copy r1) (int u32))) ⨾ assign m (operand (copy j2)) ⨾
-+      assign r2 (address_of (element_of (deref (copy z) v) (copy m1))) ⨾
++      assign r2 (address_of (element_of z (copy m1))) ⨾
 +      assign out (Rvalue.load (deref (copy r3) (int u32))) ⨾ skip) env = do
-+    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1 && eqb ptr p && eqb ptr q && eqb ptr z) tt
-+    _ ← only_if (same_private_ty ty t && same_private_ty ty s && same_private_ty ty u && same_private_ty ty v) tt
++    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1 && eqb ptr p && same_private_ty ty t && same_private_ty ty s) tt
++    _ ← only_if (word_base field ptr ty q && word_base field ptr ty z) tt
 +    _ ← only_if (ltb k 2 && eqb i i1 && eqb j j1 && eqb j j2 && eqb l l1 && eqb m m1) tt
 +    _ ← only_if (eqb r r1 && eqb r r2 && eqb r r3 && eqb dest out) tt
 +    ts ← mixed_temps env [ a, b, c, i, j, l, r, h, m, out ]
-+    _ ← elim ts [ [ ta, tb, tc, usize, usize, usize, Ty.non_null, Ty.raw_pointer, usize, int u32 ] ↦
-+      only_if (same_private_ty ty ta && same_private_ty ty tb && same_private_ty ty tc) tt | _ ↦ none ]
++    elim ts [ [ ta, tb, tc, usize, usize, usize, Ty.non_null, Ty.raw_pointer, usize, int u32 ] ↦
++      only_if (same_private_ty ty ta && same_private_ty ty tb && same_private_ty ty tc) k | _ ↦ none ]
++  word_store _ _ _ _ _ _ _ _ = none
++
++  abbrev word_body : Context → Bool → Local → Ty → Local → Body → PrivateEnv → Option PrivateEnv
++  word_body ctx field ptr ty dest (assign id (operand (copy src)) ⨾ rest) env = do
++    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
++    v ← word_source env src
++    word_body ctx field ptr ty dest rest (update env id v)
++  word_body ctx field ptr ty dest (assign id (operand (constant (int u32) n)) ⨾ rest) env = do
++    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
++    _ ← only_if (ltb n 4294967296) tt
++    word_body ctx field ptr ty dest rest (update env id (word_bits n))
++  word_body ctx field ptr ty dest (assign a (construct t zero [ copy x, copy y ]) ⨾ rest) env = do
 +    left ← word_source env x
 +    right ← word_source env y
++    init ← cond field (wrap_words ctx env a t rest) (some (env, a, t, rest))
++    k ← word_store field ptr ty dest init.1 init.2 init.3 init.0
 +    let after = update env ptr expired
 +    elim (cond (eqb k 0) left right) [
 +        field_reg loc ↦ some (update after dest (field_result loc))
 +      | word_bits n ↦ some (update after dest (word_bits n))
 +      | _ ↦ none ]
-+  word_body _ _ _ _ _ = none
++  word_body _ _ _ _ _ _ _ = none
 +
 +  -- Return the declared inner type id, not a local generic index.
 +  abbrev nested_inner : Context → Ty → Option ℕ
@@ -555,7 +590,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2131,18 @@
+@@ -1589,3 +2166,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -574,7 +609,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2154,40 @@
+@@ -1597,2 +2189,40 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -593,10 +628,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            some inner ↦ do
 +              initial ← private_slot state (mixed_input state) ptr (Ty.generic i)
 +              nested_body state.context ptr (Ty.generic i) inner body initial
-+          | none ↦ elim (resolve_ty state.context (Ty.generic i)) [
-+              some (Concrete.array_of (scalar (int u32)) (suc (suc zero))) ↦ do
++          | none ↦ elim (word_field state.context (Ty.generic i)) [
++              some field ↦ do
 +                initial ← private_slot state (mixed_input state) ptr (Ty.generic i)
-+                word_body ptr (Ty.generic i) dest body initial
++                word_body state.context field ptr (Ty.generic i) dest body initial
 +            | _ ↦ private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (incoming_value state) ] ] ]
 +      let finish = finish_byte dest live next
 +      let forward : Location → Continuation = λ loc st.
