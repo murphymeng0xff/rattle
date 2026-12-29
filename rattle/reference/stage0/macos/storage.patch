@@ -38,7 +38,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1589,551 @@
+@@ -1560,3 +1589,608 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -332,23 +332,30 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  wrap_words _ _ _ _ _ = none
 +
 +  -- The frontend reuses the non-null scratch pointer for the second address.
-+  abbrev word_store : Bool → Local → Ty → Local → Local → Ty → Body → PrivateEnv → Option ℕ
-+  word_store field ptr ty dest a t (
-+      assign b (operand (copy a1)) ⨾
-+      block (block (assign c (operand (copy b1)) ⨾ Statement.store (deref (copy p) s) (copy c1) ⨾
-+        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾
++  abbrev word_read : Bool → Local → Ty → Local → Body → PrivateEnv → Option ℕ
++  word_read field ptr ty dest (
 +      assign i (operand (constant usize k)) ⨾ assign j (operand (copy i1)) ⨾ assign l (operand (copy j1)) ⨾
 +      assign r (address_of (element_of q (copy l1))) ⨾
 +      assign h (address_of (deref (copy r1) (int u32))) ⨾ assign m (operand (copy j2)) ⨾
 +      assign r2 (address_of (element_of z (copy m1))) ⨾
 +      assign out (Rvalue.load (deref (copy r3) (int u32))) ⨾ skip) env = do
-+    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1 && eqb ptr p && same_private_ty ty t && same_private_ty ty s) tt
 +    _ ← only_if (word_base field ptr ty q && word_base field ptr ty z) tt
 +    _ ← only_if (ltb k 2 && eqb i i1 && eqb j j1 && eqb j j2 && eqb l l1 && eqb m m1) tt
 +    _ ← only_if (eqb r r1 && eqb r r2 && eqb r r3 && eqb dest out) tt
-+    ts ← mixed_temps env [ a, b, c, i, j, l, r, h, m, out ]
-+    elim ts [ [ ta, tb, tc, usize, usize, usize, Ty.non_null, Ty.raw_pointer, usize, int u32 ] ↦
-+      only_if (same_private_ty ty ta && same_private_ty ty tb && same_private_ty ty tc) k | _ ↦ none ]
++    ts ← mixed_temps env [ i, j, l, r, h, m, out ]
++    elim ts [ [ usize, usize, usize, Ty.non_null, Ty.raw_pointer, usize, int u32 ] ↦ some k | _ ↦ none ]
++  word_read _ _ _ _ _ _ = none
++
++  abbrev word_store : Bool → Local → Ty → Local → Local → Ty → Body → PrivateEnv → Option ℕ
++  word_store field ptr ty dest a t (
++      assign b (operand (copy a1)) ⨾
++      block (block (assign c (operand (copy b1)) ⨾ Statement.store (deref (copy p) s) (copy c1) ⨾
++        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ rest) env = do
++    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1 && eqb ptr p && same_private_ty ty t && same_private_ty ty s) tt
++    ts ← mixed_temps env [ a, b, c ]
++    _ ← elim ts [ [ ta, tb, tc ] ↦ only_if (same_private_ty ty ta && same_private_ty ty tb && same_private_ty ty tc) tt
++                 | _ ↦ none ]
++    word_read field ptr ty dest rest (update (update (update env a expired) b expired) c expired)
 +  word_store _ _ _ _ _ _ _ _ = none
 +
 +  abbrev word_body : Context → Bool → Local → Ty → Local → Body → PrivateEnv → Option PrivateEnv
@@ -371,6 +378,56 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      | word_bits n ↦ some (update after dest (word_bits n))
 +      | _ ↦ none ]
 +  word_body _ _ _ _ _ _ _ = none
++
++  -- A bound field is constructed before storage. Check its provenance here:
++  -- an aggregate Location alone no longer identifies its constructor type.
++  abbrev bound_slot : State → PrivateEnv → Local → Ty → Ty → Local → Body → Option ℕ
++  bound_slot state env d outer pair_ty result (
++      assign e (operand (copy d1)) ⨾
++      block (block (assign f (operand (copy e1)) ⨾ assign src (operand (copy f1)) ⨾
++        exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾
++      Statement.with_storage ptr ty (
++        block (block (assign a (extract (copy src1) zero zero) ⨾
++          Statement.store (deref (copy p) s) (copy a1) ⨾ exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ read) ⨾
++      assign ret (operand (copy dest)) ⨾ skip) = do
++    _ ← elim (word_field state.context outer) [ some true ↦ some tt | _ ↦ none ]
++    _ ← only_if (eqb d d1 && eqb e e1 && eqb f f1 && eqb src src1 && eqb a a1 && eqb result ret) tt
++    _ ← only_if (eqb ptr p && same_private_ty pair_ty ty && same_private_ty ty s) tt
++    initial ← private_slot state env ptr ty
++    ts ← mixed_temps initial [ d, e, f, src, a, ret ]
++    _ ← elim ts [ [ td, te, tf, tsrc, ta, int u32 ] ↦ only_if (same_private_ty outer td &&
++          same_private_ty outer te && same_private_ty outer tf && same_private_ty outer tsrc &&
++          same_private_ty pair_ty ta) tt | _ ↦ none ]
++    -- The other reserved locals are generic, disjoint from all read temporaries.
++    word_read false ptr ty dest read (update initial ret expired)
++  bound_slot _ _ _ _ _ _ _ = none
++
++  abbrev bound_body : State → PrivateEnv → Local → Body → Option PrivateValue
++  bound_body state env result (assign id (operand (copy src)) ⨾ rest) = do
++    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
++    v ← word_source env src
++    bound_body state (update env id v) result rest
++  bound_body state env result (assign id (operand (constant (int u32) n)) ⨾ rest) = do
++    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
++    _ ← only_if (ltb n 4294967296) tt
++    bound_body state (update env id (word_bits n)) result rest
++  bound_body state env result (assign a (construct t zero [ copy x, copy y ]) ⨾ rest) = do
++    left ← word_source env x
++    right ← word_source env y
++    init ← wrap_words state.context env a t rest
++    k ← bound_slot state init.0 init.1 init.2 t result init.3
++    some (cond (eqb k 0) left right)
++  bound_body _ _ _ _ = none
++
++  abbrev bound_words : State → List Ty → Ty → Body → Option PrivateValue
++  bound_words state [ int u32, int u32 ] (int u32) (block body ⨾ return (copy result) ⨾ skip) =
++    bound_body state (mixed_input state) result body
++  bound_words state [ usize ] (int u32) (block (assign id (operand (copy zero)) ⨾ body) ⨾ return (copy result) ⨾ skip) = do
++    _ ← elim (state.locals 0) [ some (register (k_int u64) _) ↦ some tt | _ ↦ none ]
++    let env = update (mixed_input state) 0 expired
++    _ ← elim (mixed_temps env [ id ]) [ some [ usize ] ↦ some tt | _ ↦ none ]
++    bound_body state (update env id expired) result body
++  bound_words _ _ _ _ = none
 +
 +  -- Return the declared inner type id, not a local generic index.
 +  abbrev nested_inner : Context → Ty → Option ℕ
@@ -590,7 +647,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2166,18 @@
+@@ -1589,3 +2223,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -609,7 +666,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2189,40 @@
+@@ -1597,2 +2246,40 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -650,3 +707,17 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
+@@ -1720,5 +2407,11 @@
+       λ result after. return_to result (record after { context = saved_ctx })
+-  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
+-      (λ _ _. none) (record state { context = callee_ctx })
++  let start = record state { context = callee_ctx }
++  elim (bound_words (local_types f) pool invoke restore_return start f.parameters f.result f.body) [
++      some (field_reg loc) ↦ restore_return loc start
++    | some (word_bits bits) ↦ do
++        (value, after) ← locate start (constant (int u32) bits)
++        restore_return value after
++    | _ ↦ lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
++        (λ _ _. none) start ]
+
+ abbrev emit_ret_reg : ScalarKind → ℕ → Continuation

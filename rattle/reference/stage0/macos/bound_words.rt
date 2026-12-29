@@ -1,0 +1,30 @@
+#[derive(Copy)]
+pub struct M { pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_first(x: u32, y: u32) -> u32 {
+    let m = M { words: [x, y] };
+    let a = m.words;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_last(x: u32, y: u32) -> u32 {
+    let m = M { words: [x, y] };
+    let a = m.words;
+    a[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_literal_first(i: usize) -> u32 {
+    let m = M { words: [2147483649, 4294967295] };
+    let a = m.words;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_literal_last(i: usize) -> u32 {
+    let m = M { words: [2147483649, 4294967295] };
+    let a = m.words;
+    a[1]
+}

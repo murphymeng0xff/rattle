@@ -1,0 +1,85 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, extract, generic, int, load, non_null, operand, raw_pointer,
+    return, skip, store, u8, u32, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Replace only bound_first. Locals 3..5 build the array, 6..9 bind M,
+-- 10 is the slot, 11 the extracted array and 15 the address scratch.
+abbrev accepts : List (List Ty) → Ty → Ty → Ty → Body → Bool
+accepts variants source slot extracted body = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦
+      let a = generic 2 in
+      let t = generic 4 in
+      let wrapper = of_type tid (record decl { variants = variants }) in
+      let probe = record f { variables = [ int u32, a, a, a, t, t, t, source, slot, extracted,
+            usize, usize, usize, non_null, raw_pointer, usize, int u32, int u32 ];
+            body = block body ⨾ return (copy 2) ⨾ skip } in
+      elim (render_exports linked mac (mir.0, wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev build : Ty → Ty → ℕ → ℕ → ℕ → Body → Body
+build pair_ty outer y field last tail =
+    assign 3 (construct pair_ty 0 [ copy 0, copy y ]) ⨾ assign 4 (operand (copy 3)) ⨾
+    assign 5 (operand (copy 4)) ⨾ assign 6 (construct outer 0 [ copy field ]) ⨾
+    assign 7 (operand (copy 6)) ⨾
+    block (block (assign 8 (operand (copy 7)) ⨾ assign 9 (operand (copy last)) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev bind_field : Ty → ℕ → ℕ → ℕ → ℕ → Place → ℕ → Body → Body
+bind_field ty src variant field tmp target value tail =
+    with_storage 10 ty (
+      block (block (assign tmp (extract (copy src) variant field) ⨾ store target (copy value) ⨾
+        exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ assign 2 (operand (copy 18)) ⨾ skip
+
+abbrev read : Operand → Place → Place → ℕ → ℕ → Ty → Body
+read index p q src scratch ty =
+    assign 12 (operand index) ⨾ assign 13 (operand (copy 12)) ⨾ assign 14 (operand (copy 13)) ⨾
+    assign 15 (address_of (element_of p (copy 14))) ⨾
+    assign 16 (address_of (deref (copy 15) (int u32))) ⨾ assign 17 (operand (copy src)) ⨾
+    assign 15 (address_of (element_of q (copy 17))) ⨾ assign 18 (load (deref (copy scratch) ty)) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 2 in
+  let t = generic 4 in
+  let word = int u32 in
+  let p = deref (copy 10) a in
+  let q = deref (copy 15) a in
+  let index = constant usize 0 in
+  let get : Operand → Body = λ i. read i p p 13 15 word in
+  let first = get index in
+  let slot = bind_field a 9 0 0 11 p 11 in
+  let init = build a t 1 5 8 in
+  let valid = init (slot first) in
+  let test = accepts [ [ a ] ] t non_null a in
+  let ok : Body → Bool = λ b. test (init b) in
+  let load_ok : Body → Bool = λ b. ok (slot b) in
+  test valid && load_ok (get (constant usize 1)) &&
+  not (accepts [ [ a ], [] ] t non_null a valid) && not (accepts [ [ word ] ] t non_null a valid) &&
+  not (accepts [ [ a ] ] a non_null a valid) && not (accepts [ [ a ] ] t raw_pointer a valid) &&
+  not (accepts [ [ a ] ] t non_null t valid) &&
+  not (test (build t t 1 5 8 (slot first))) && not (test (build a a 1 5 8 (slot first))) &&
+  not (test (build a t 19 5 8 (slot first))) && not (test (build a t 1 4 8 (slot first))) &&
+  not (test (build a t 1 5 7 (slot first))) &&
+  not (test (assign 19 (operand (constant word 4294967296)) ⨾ build a t 19 5 8 (slot first))) &&
+  not (test (assign 18 (operand (copy 0)) ⨾ valid)) &&
+  not (ok (bind_field a 8 0 0 11 p 11 first)) && not (ok (bind_field a 9 1 0 11 p 11 first)) &&
+  not (ok (bind_field a 9 0 1 11 p 11 first)) && not (ok (bind_field a 9 0 0 5 p 5 first)) &&
+  not (ok (bind_field a 9 0 0 11 q 11 first)) && not (ok (bind_field a 9 0 0 11 p 5 first)) &&
+  not (ok (bind_field t 9 0 0 11 p 11 first)) &&
+  not (load_ok (get (constant usize 2))) && not (load_ok (get (copy 0))) &&
+  not (load_ok (get (constant word 0))) && not (load_ok (read index q p 13 15 word)) &&
+  not (load_ok (read index p q 13 15 word)) && not (load_ok (read index p p 12 15 word)) &&
+  not (load_ok (read index p p 13 10 word)) && not (load_ok (read index p p 13 15 (int u8))) &&
+  not (load_ok (store (element_of p index) (copy 0) ⨾ first))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

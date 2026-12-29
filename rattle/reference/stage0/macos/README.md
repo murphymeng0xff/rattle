@@ -2711,9 +2711,27 @@ both copies into the wrapper, then checks the initializing store and both
 `element_of(field_of(...))` projections against the same slot and type.
 `WordFieldMir.antt.in` exercises both indices and rejects malformed declarations,
 sources, copies, stores, projections, pointer escape and invalid indices.
-These word checks cover constant reads only. Extracting the array into a second
-local, runtime indices, writes, physical layout and aggregate ABI are outside
-their scope.
+
+For `let a = m.words; a[0]` and `a[1]`, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-bound-words "$ANTT" "$OUT"
+```
+
+`bound_words.rt` builds the same `M` from two `u32` parameters or two high-bit
+literals (with an unused `usize` parameter). `bound_words.c` checks both indices
+against the original inputs and literal values. Expect
+`bound_words pairs=64 calls=256 mismatches=0`.
+
+Here the frontend constructs `M` before the array slot opens. The patched backend
+matches the straight-line function while the constructor types and copy chain
+are still visible. It checks that `extract` reads variant 0, field 0 of that
+binding and initializes the fresh array slot, then reuses the constant-index
+checks for both projections and the final `u32` load. `BoundWordsMir.antt.in`
+checks both indices and rejects wrong declarations, sources, fields, temporary
+reuse, slot mismatches, writes and invalid indices. These word checks cover
+constant reads only; runtime indices, writes, physical layout and aggregate ABI
+are outside their scope.
 
 For `[u8; N]` with known values and `N` from 1 through 8, 16 or 32, the patched backend
 also accepts a runtime `usize` register. Run the focused export check from the
