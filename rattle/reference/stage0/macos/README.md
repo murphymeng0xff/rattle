@@ -2677,6 +2677,25 @@ and 31 and must exit with 61 and 93 respectively. Selecting the middle byte of `
 must give 20. For each length, an index equal to the length
 must translate but fail the renderer's element lookup before linking.
 
+For a standalone local `[u32; 2]`, run the scalar export check with a fresh output path:
+
+```sh
+/usr/bin/python3 -B rattle/reference/stage0/macos/test.py --check-words "$ANTT" "$OUT"
+```
+
+`words.rt` reads both constant indices from parameter and literal pairs. The
+arm64 C host checks 64 input pairs (256 calls), including high-bit values and
+`UINT32_MAX`. The unused `usize` argument varies independently of the literal
+selection. Expect `words pairs=64 calls=256 mismatches=0`.
+
+`storage.patch` matches one initializer and the frontend's two projections
+of the same slot and constant `usize` index. It checks both sources, including
+the unselected lane, and forwards only the final `u32` load. `WordsMir.antt.in`
+requires both indices to render and rejects malformed slots, sources, types,
+projection chains and out-of-range indices before emitting the original exports.
+This path does not support runtime indices, element writes, array fields or
+an aggregate calling convention.
+
 For `[u8; N]` with known values and `N` from 1 through 8, 16 or 32, the patched backend
 also accepts a runtime `usize` register. Run the focused export check from the
 repository root with an existing AnTT binary and a fresh output path:

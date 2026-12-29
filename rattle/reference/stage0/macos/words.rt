@@ -1,0 +1,23 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn word_first(x: u32, y: u32) -> u32 {
+    let a = [x, y];
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn word_last(x: u32, y: u32) -> u32 {
+    let a = [x, y];
+    a[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_word_first(i: usize) -> u32 {
+    let a: [u32; 2] = [2147483649, 4294967295];
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn literal_word_last(i: usize) -> u32 {
+    let a: [u32; 2] = [2147483649, 4294967295];
+    a[1]
+}

@@ -1,0 +1,61 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, field_of, generic, int, load, non_null, operand, raw_pointer,
+    return, skip, store, u8, u32, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep word_first's parameters and generic table. Slot 2 holds the pair,
+-- scratch 9 is reused, and only the loaded word 12 may leave.
+abbrev test : Ty → Body → Bool
+test slot body = elim mir.1 [
+    of_code id f ∷ rest ↦
+      let probe = record f { variables = [ slot, generic 3, generic 3, generic 3,
+            usize, usize, usize, non_null, raw_pointer, usize, int u32, int u32 ];
+            body = with_storage 2 (generic 3) body ⨾ return (copy 12) ⨾ skip } in
+      elim (render_exports linked mac (mir.0, of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev init : Ty → ℕ → Place → Body → Body
+init t y target tail =
+    assign 3 (construct t 0 [ copy 0, copy y ]) ⨾ assign 4 (operand (copy 3)) ⨾
+    block (block (assign 5 (operand (copy 4)) ⨾ store target (copy 5) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev read : Operand → Place → ℕ → Ty → Body
+read index p src t =
+    assign 6 (operand index) ⨾ assign 7 (operand (copy 6)) ⨾ assign 8 (operand (copy 7)) ⨾
+    assign 9 (address_of (element_of (deref (copy 2) (generic 3)) (copy 8))) ⨾
+    assign 10 (address_of (deref (copy 9) (int u32))) ⨾ assign 11 (operand (copy src)) ⨾
+    assign 9 (address_of (element_of p (copy 11))) ⨾ assign 12 (load (deref (copy 9) t)) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let t = generic 3 in
+  let p = deref (copy 2) t in
+  let q = deref (copy 9) t in
+  let word = int u32 in
+  let build = init t 1 p in
+  let get : Operand → Body = λ idx. read idx p 7 word in
+  let index = constant usize 0 in
+  let first = get index in
+  let valid = build first in
+  let ok = test non_null in
+  ok valid && ok (build (get (constant usize 1))) && not (test raw_pointer valid) &&
+  not (ok first) && not (ok (init (generic 0) 1 p first)) && not (ok (init t 1 q first)) &&
+  not (ok (init t 13 p first)) && not (ok (init t 2 p first)) &&
+  not (ok (assign 13 (operand (constant word 4294967296)) ⨾ init t 13 p first)) &&
+  not (ok (build (get (constant usize 2)))) && not (ok (build (get (copy 0)))) &&
+  not (ok (build (get (constant word 0)))) && not (ok (build (read index q 7 word))) &&
+  not (ok (build (read index (field_of p 0 0) 7 word))) && not (ok (build (read index p 6 word))) &&
+  not (ok (build (read index p 7 (int u8)))) &&
+  not (ok (build (store (element_of p index) (copy 0) ⨾ first)))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none
