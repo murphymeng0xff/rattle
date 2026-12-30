@@ -1,0 +1,85 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Rvalue, Statement, Ty, address_of, assign, block, bool, constant,
+    construct, copy, deref, element_of, exit, field_of, generic, int, load, lt, non_null,
+    operand, raw_pointer, return, skip, store, u8, u32, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- The pair is generic 2 in M's declaration and generic 3 in the export.
+abbrev accepts : List (List Ty) → Ty → Ty → Body → Bool
+accepts variants array slot body = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦
+      let wrapper = of_type tid (record decl { variants = variants }) in
+      let w = int u32 in
+      let t = generic 5 in
+      let probe = record f { variables = [ w, w, w, usize, w, usize, usize, usize, usize, bool,
+            array, array, array, t, t, t, slot, usize, usize, usize, non_null, raw_pointer, usize,
+            w, w, non_null ]; body = body } in
+      elim (render_exports linked mac (mir.0, wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev branch : ℕ → Body → Body
+branch limit body = block (
+    assign 4 (operand (copy 0)) ⨾ assign 5 (operand (copy 1)) ⨾ assign 6 (operand (copy 2)) ⨾
+    block (block (assign 8 (operand (copy 6)) ⨾ assign 9 (operand (copy 8)) ⨾
+        assign 10 (operand (constant usize limit)) ⨾ assign 11 (operand (copy 9)) ⨾
+        assign 12 (Rvalue.binary lt usize (copy 11) (copy 10)) ⨾
+        Statement.cond (copy 12) skip (exit 0 ⨾ skip) ⨾
+        with_storage 19 (generic 5) body ⨾ assign 7 (operand (copy 26)) ⨾ exit 1 ⨾ skip) ⨾
+      assign 27 (operand (constant (int u32) 7)) ⨾ assign 7 (operand (copy 27)) ⨾ skip) ⨾
+    assign 3 (operand (copy 7)) ⨾ skip) ⨾ return (copy 3) ⨾ skip
+
+abbrev init : Ty → ℕ → ℕ → ℕ → Place → Body → Body
+init array y src variant target tail =
+    assign 13 (construct array 0 [ copy 4, copy y ]) ⨾ assign 14 (operand (copy 13)) ⨾
+    assign 15 (operand (copy 14)) ⨾ assign 16 (construct (generic 5) variant [ copy src ]) ⨾
+    assign 17 (operand (copy 16)) ⨾
+    block (block (assign 18 (operand (copy 17)) ⨾ store target (copy 18) ⨾
+        exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev read : Operand → Place → Place → ℕ → Ty → Body
+read index p q via ty =
+    assign 20 (operand index) ⨾ assign 21 (operand (copy 20)) ⨾ assign 22 (operand (copy 21)) ⨾
+    assign 23 (address_of (element_of p (copy 22))) ⨾
+    assign 24 (address_of (deref (copy 23) (int u32))) ⨾ assign 25 (operand (copy via)) ⨾
+    assign 23 (address_of (element_of q (copy 25))) ⨾ assign 26 (load (deref (copy 23) ty)) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 3 in
+  let t = generic 5 in
+  let w = int u32 in
+  let p = deref (copy 19) t in
+  let q = deref (copy 28) t in
+  let field = field_of p 0 0 in
+  let index = copy 6 in
+  let get = read index field field 21 w in
+  let build = init a 5 15 0 p in
+  let valid = branch 2 (build get) in
+  let decl = [ [ generic 2 ] ] in
+  let test = accepts decl a non_null in
+  let ok : Body → Bool = λ b. test (branch 2 b) in
+  let loaded : Body → Bool = λ b. ok (build b) in
+  let project : Place → Place → Bool = λ x y. loaded (read index x y 21 w) in
+  test valid && ok (init a 4 15 0 p get) &&
+  not (accepts [ [ generic 2, int u8 ] ] a non_null valid) &&
+  not (accepts [ [ w ] ] a non_null valid) && not (accepts decl a raw_pointer valid) &&
+  not (accepts decl t non_null (branch 2 (init t 5 15 0 p get))) &&
+  not (test (branch 3 (build get))) && not (test (with_storage 19 t (build get) ⨾ return (copy 26) ⨾ skip)) &&
+  not (ok get) && not (ok (init a 6 15 0 p get)) && not (ok (init a 5 14 0 p get)) &&
+  not (ok (init a 5 15 1 p get)) && not (ok (init a 5 15 0 q get)) &&
+  not (project p field) && not (project field p) && not (project (field_of q 0 0) field) &&
+  not (project field (field_of q 0 0)) && not (project field (field_of (deref (copy 19) a) 0 0)) &&
+  not (project (field_of p 1 0) field) && not (project field (field_of p 0 1)) &&
+  not (loaded (read (copy 10) field field 21 w)) && not (loaded (read index field field 10 w)) &&
+  not (loaded (read index field field 21 (int u8))) &&
+  not (loaded (store (element_of field index) (copy 4) ⨾ get))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

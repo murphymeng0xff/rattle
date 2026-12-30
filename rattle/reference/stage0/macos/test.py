@@ -806,6 +806,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'words', 'words pairs=64 calls=256 mismatches=0'
     elif case == 'guarded_words':
         tag, expected = 'guarded_words', 'guarded_words hits=256 misses=896 mismatches=0'
+    elif case == 'guarded_field':
+        tag, expected = 'guarded_field', 'guarded_field hits=256 misses=896 mismatches=0'
     elif case == 'word_field':
         tag, expected = 'word_field', 'word_field pairs=64 calls=256 mismatches=0'
     elif case == 'bound_words':
@@ -1060,6 +1062,8 @@ def main(argv=None):
                           help='compare constant reads of local u32 pairs with C')
     examples.add_argument('--check-guarded-words', dest='compare', action='store_const', const='guarded_words',
                           help='compare guarded usize reads of local u32 pairs and their fallbacks with C')
+    examples.add_argument('--check-guarded-field', dest='compare', action='store_const', const='guarded_field',
+                          help='compare guarded usize reads of a local [u32; 2] field and their fallbacks with C')
     examples.add_argument('--check-word-field', dest='compare', action='store_const', const='word_field',
                           help='compare direct constant reads of a local [u32; 2] field with C')
     examples.add_argument('--check-bound-words', dest='compare', action='store_const', const='bound_words',
@@ -1182,6 +1186,7 @@ def run_cases(args, antt, output, mir_template):
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
                          'mixed_two': 'MixedTwoMir', 'words': 'WordsMir',
                          'guarded_words': 'GuardedWordsMir',
+                         'guarded_field': 'GuardedFieldMir',
                          'word_field': 'WordFieldMir', 'bound_words': 'BoundWordsMir',
                          'tagged_words': 'TaggedWordsMir', 'bound_tagged_words': 'BoundTaggedWordsMir',
                          **NESTED}.get(case)
