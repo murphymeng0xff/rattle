@@ -1,0 +1,33 @@
+#[derive(Copy)]
+pub struct WordsFirst { pub words: [u32; 2], pub tag: u8 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_words_first_0(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 7 };
+    let a = m.words;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_words_first_1(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 255 };
+    let a = m.words;
+    a[1]
+}
+
+#[derive(Copy)]
+pub struct TagFirst { pub tag: u8, pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_tag_first_0(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 0, words: [y, x] };
+    let a = m.words;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bound_tag_first_1(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 7, words: [y, x] };
+    let a = m.words;
+    a[1]
+}

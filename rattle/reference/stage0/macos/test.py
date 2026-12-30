@@ -810,6 +810,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'bound_words', 'bound_words pairs=64 calls=256 mismatches=0'
     elif case == 'tagged_words':
         tag, expected = 'tagged_words', 'tagged_words pairs=64 calls=256 mismatches=0'
+    elif case == 'bound_tagged_words':
+        tag, expected = 'bound_tagged_words', 'bound_tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'mixed':
         tag, expected = 'triples', 'mixed triples=39936 calls=119808 mismatches(u8,u32,u64)=0,0,0'
     elif case == 'nested':
@@ -1060,6 +1062,8 @@ def main(argv=None):
                           help='compare constant reads after binding a local [u32; 2] field with C')
     examples.add_argument('--check-tagged-words', dest='compare', action='store_const', const='tagged_words',
                           help='compare direct [u32; 2] reads with a u8 sibling in either order against C')
+    examples.add_argument('--check-bound-tagged-words', dest='compare', action='store_const', const='bound_tagged_words',
+                          help='compare reads after binding a [u32; 2] field with a u8 sibling in either order against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
     examples.add_argument('--check-education-index', action='store_true', help='compare indexed and branching education exports')
     examples.add_argument('--check-education-modules', action='store_true', help='compare a two-file education export with C')
@@ -1174,7 +1178,8 @@ def run_cases(args, antt, output, mir_template):
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
                          'mixed_two': 'MixedTwoMir', 'words': 'WordsMir',
                          'word_field': 'WordFieldMir', 'bound_words': 'BoundWordsMir',
-                         'tagged_words': 'TaggedWordsMir', **NESTED}.get(case)
+                         'tagged_words': 'TaggedWordsMir', 'bound_tagged_words': 'BoundTaggedWordsMir',
+                         **NESTED}.get(case)
         apple = prepare_apple(directory, core=example or args.check_pick,
                               patch=not example or case == 'education_index' or storage_probe)
         if example:

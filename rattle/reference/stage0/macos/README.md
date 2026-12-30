@@ -2752,6 +2752,24 @@ reuse, slot mismatches, writes and invalid indices. These word checks cover
 constant reads only; runtime indices, writes, physical layout and aggregate ABI
 are outside their scope.
 
+For `let a = m.words; a[0]` and `a[1]` with a `u8` tag in either field order:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-bound-tagged-words "$ANTT" "$OUT"
+```
+
+`bound_tagged_words.rt` reverses the input pair for the tag-first struct.
+`bound_tagged_words.c` compares all four scalar exports with C on arm64. Expect
+`bound_tagged_words pairs=64 calls=256 mismatches=0`.
+
+The bound path reuses the direct read's literal tag and constructor checks.
+The declaration must match the construction order, and `extract` must read
+variant 0 of the bound value, field 0 for words-first or 1 for tag-first.
+Only the extracted array enters the fresh slot. `BoundTaggedWordsMir.antt.in`
+checks both indices in both orders and rejects mismatched declarations,
+copies, fields, sources, slot types, reused temporaries, writes and invalid
+indices. The same constant-read restrictions apply as for the single field.
+
 For `[u8; N]` with known values and `N` from 1 through 8, 16 or 32, the patched backend
 also accepts a runtime `usize` register. Run the focused export check from the
 repository root with an existing AnTT binary and a fresh output path:
