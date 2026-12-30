@@ -7,12 +7,18 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  -- Conservatively keep incoming values through the private store.
 +  live_stmt (Statement.with_storage _ _ _) _ _ = λ _. true
    live_stmt (return source) _ _ = reads_operand source
-@@ -1350,3 +1352,30 @@
+@@ -1350,3 +1352,36 @@
  Call = FunctionId → List GenericArg → List Operand → (Location → Continuation) → Continuation
 
 +data ByteSource : Type 0 where
 +  immediate_byte : ℕ → ByteSource
 +  register_byte : ℕ → ByteSource
++
++data WordLayout : Type 0 where
++  bare_words : WordLayout
++  only_words : WordLayout
++  words_then_tag : WordLayout
++  tag_then_words : WordLayout
 +
 +data PrivateValue : Type 0 where
 +  field_reg : Location → PrivateValue
@@ -38,7 +44,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1589,608 @@
+@@ -1560,3 +1595,642 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -301,38 +307,72 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    | some (word_bits n) ↦ some (word_bits n)
 +    | _ ↦ none ]
 +
-+  -- Distinguish a bare pair from a named single-variant wrapper by declaration.
-+  abbrev word_field : Context → Ty → Option Bool
++  -- Derive the projection from the declaration, never from the read itself.
++  abbrev word_field : Context → Ty → Option WordLayout
 +  word_field ctx ty = do
 +    root ← resolve_ty ctx ty
 +    elim root [
-+        Concrete.array_of (scalar (int u32)) (suc (suc zero)) ↦ some false
++        Concrete.array_of (scalar (int u32)) (suc (suc zero)) ↦ some bare_words
 +      | Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args ↦
 +          elim (variants_of ctx.declarations (Concrete.instance_of id RattleLanguage.Types.GenericArgs.no_args)) [
-+              some [ [ Concrete.array_of (scalar (int u32)) (suc (suc zero)) ] ] ↦ some true
++              some [ [ Concrete.array_of (scalar (int u32)) (suc (suc zero)) ] ] ↦ some only_words
++            | some [ [ Concrete.array_of (scalar (int u32)) (suc (suc zero)), scalar (int u8) ] ] ↦ some words_then_tag
++            | some [ [ scalar (int u8), Concrete.array_of (scalar (int u32)) (suc (suc zero)) ] ] ↦ some tag_then_words
 +            | _ ↦ none ]
 +      | _ ↦ none ]
 +
-+  abbrev word_base : Bool → Local → Ty → Place → Bool
-+  word_base false ptr ty (deref (copy p) t) = eqb ptr p && same_private_ty ty t
-+  word_base true ptr ty (field_of (deref (copy p) t) zero zero) = eqb ptr p && same_private_ty ty t
++  abbrev word_base : WordLayout → Local → Ty → Place → Bool
++  word_base bare_words ptr ty (deref (copy p) t) = eqb ptr p && same_private_ty ty t
++  word_base layout ptr ty (field_of (deref (copy p) t) zero i) =
++    eqb ptr p && same_private_ty ty t && elim layout [
++        bare_words ↦ false | tag_then_words ↦ eqb i 1 | _ ↦ eqb i 0 ]
 +  word_base _ _ _ _ = false
 +
-+  -- Consume the two array copies and the wrapper constructor before the
-+  -- common store. Reserve the array locals against reuse in the rest of MIR.
-+  abbrev wrap_words : Context → PrivateEnv → Local → Ty → Body → Option (PrivateEnv × Local × Ty × Body)
-+  wrap_words ctx env a t (assign b (operand (copy a1)) ⨾ assign c (operand (copy b1)) ⨾
-+      assign d (construct outer zero [ copy c1 ]) ⨾ rest) = do
-+    _ ← only_if (eqb a a1 && eqb b b1 && eqb c c1) tt
++  -- A tag literal and its first copy precede or follow array evaluation.
++  abbrev word_tag : PrivateEnv → Body → Option (PrivateEnv × Local × Body)
++  word_tag env (assign a (operand (constant (int u8) n)) ⨾ assign b (operand (copy src)) ⨾ rest) = do
++    _ ← only_if (ltb n 256 && eqb a src) tt
++    _ ← elim (mixed_temps env [ a, b ]) [ some [ int u8, int u8 ] ↦ some tt | _ ↦ none ]
++    some (update (update env a expired) b expired, b, rest)
++  word_tag _ _ = none
++
++  -- Final copies and constructor operands must both follow declaration order.
++  abbrev tagged_init : PrivateEnv → Local → Ty → Local → Ty → Body → Option (PrivateEnv × Local × Ty × Body)
++  tagged_init env x tx y ty (assign u (operand (copy x1)) ⨾ assign v (operand (copy y1)) ⨾
++      assign d (construct outer zero [ copy u1, copy v1 ]) ⨾ rest) = do
++    _ ← only_if (eqb x x1 && eqb y y1 && eqb u u1 && eqb v v1) tt
++    ts ← mixed_temps env [ u, v ]
++    _ ← elim ts [ [ tu, tv ] ↦ only_if (same_private_ty tx tu && same_private_ty ty tv) tt | _ ↦ none ]
++    some (update (update env u expired) v expired, d, outer, rest)
++  tagged_init _ _ _ _ _ _ = none
++
++  abbrev wrap_words : Context → WordLayout → Option Local → PrivateEnv → Local → Ty → Body →
++      Option (PrivateEnv × Local × Ty × Body)
++  wrap_words _ bare_words none env a t body = some (env, a, t, body)
++  wrap_words ctx layout tag env a t (assign b (operand (copy a1)) ⨾ body) = do
++    _ ← only_if (eqb a a1) tt
 +    _ ← elim (resolve_ty ctx t) [ some (Concrete.array_of (scalar (int u32)) (suc (suc zero))) ↦ some tt | _ ↦ none ]
-+    ts ← mixed_temps env [ a, b, c ]
-+    _ ← elim ts [ [ ta, tb, tc ] ↦ only_if (same_private_ty t ta && same_private_ty t tb && same_private_ty t tc) tt
-+                 | _ ↦ none ]
-+    some (update (update (update env a expired) b expired) c expired, d, outer, rest)
-+  wrap_words _ _ _ _ _ = none
++    ts ← mixed_temps env [ a, b ]
++    _ ← elim ts [ [ ta, tb ] ↦ only_if (same_private_ty t ta && same_private_ty t tb) tt | _ ↦ none ]
++    let reserved = update (update env a expired) b expired
++    elim layout [
++        only_words ↦ elim body [
++            assign c (operand (copy b1)) ⨾ assign d (construct outer zero [ copy c1 ]) ⨾ rest ↦ do
++              _ ← only_if (eqb b b1 && eqb c c1) tt
++              _ ← elim (mixed_temps reserved [ c ]) [ some [ tc ] ↦ only_if (same_private_ty t tc) tt | _ ↦ none ]
++              some (update reserved c expired, d, outer, rest)
++          | _ ↦ none ]
++      | words_then_tag ↦ do
++          (after, src, rest) ← word_tag reserved body
++          tagged_init after b t src (int u8) rest
++      | tag_then_words ↦ do
++          src ← tag
++          tagged_init reserved src (int u8) b t body
++      | bare_words ↦ none ]
++  wrap_words _ _ _ _ _ _ _ = none
 +
 +  -- The frontend reuses the non-null scratch pointer for the second address.
-+  abbrev word_read : Bool → Local → Ty → Local → Body → PrivateEnv → Option ℕ
++  abbrev word_read : WordLayout → Local → Ty → Local → Body → PrivateEnv → Option ℕ
 +  word_read field ptr ty dest (
 +      assign i (operand (constant usize k)) ⨾ assign j (operand (copy i1)) ⨾ assign l (operand (copy j1)) ⨾
 +      assign r (address_of (element_of q (copy l1))) ⨾
@@ -346,7 +386,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    elim ts [ [ usize, usize, usize, Ty.non_null, Ty.raw_pointer, usize, int u32 ] ↦ some k | _ ↦ none ]
 +  word_read _ _ _ _ _ _ = none
 +
-+  abbrev word_store : Bool → Local → Ty → Local → Local → Ty → Body → PrivateEnv → Option ℕ
++  abbrev word_store : WordLayout → Local → Ty → Local → Local → Ty → Body → PrivateEnv → Option ℕ
 +  word_store field ptr ty dest a t (
 +      assign b (operand (copy a1)) ⨾
 +      block (block (assign c (operand (copy b1)) ⨾ Statement.store (deref (copy p) s) (copy c1) ⨾
@@ -358,26 +398,26 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    word_read field ptr ty dest rest (update (update (update env a expired) b expired) c expired)
 +  word_store _ _ _ _ _ _ _ _ = none
 +
-+  abbrev word_body : Context → Bool → Local → Ty → Local → Body → PrivateEnv → Option PrivateEnv
-+  word_body ctx field ptr ty dest (assign id (operand (copy src)) ⨾ rest) env = do
++  abbrev word_body : Context → WordLayout → Option Local → Local → Ty → Local → Body → PrivateEnv → Option PrivateEnv
++  word_body ctx field tag ptr ty dest (assign id (operand (copy src)) ⨾ rest) env = do
 +    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
 +    v ← word_source env src
-+    word_body ctx field ptr ty dest rest (update env id v)
-+  word_body ctx field ptr ty dest (assign id (operand (constant (int u32) n)) ⨾ rest) env = do
++    word_body ctx field tag ptr ty dest rest (update env id v)
++  word_body ctx field tag ptr ty dest (assign id (operand (constant (int u32) n)) ⨾ rest) env = do
 +    _ ← elim (mixed_temps env [ id ]) [ some [ int u32 ] ↦ some tt | _ ↦ none ]
 +    _ ← only_if (ltb n 4294967296) tt
-+    word_body ctx field ptr ty dest rest (update env id (word_bits n))
-+  word_body ctx field ptr ty dest (assign a (construct t zero [ copy x, copy y ]) ⨾ rest) env = do
++    word_body ctx field tag ptr ty dest rest (update env id (word_bits n))
++  word_body ctx field tag ptr ty dest (assign a (construct t zero [ copy x, copy y ]) ⨾ rest) env = do
 +    left ← word_source env x
 +    right ← word_source env y
-+    init ← cond field (wrap_words ctx env a t rest) (some (env, a, t, rest))
++    init ← wrap_words ctx field tag env a t rest
 +    k ← word_store field ptr ty dest init.1 init.2 init.3 init.0
 +    let after = update env ptr expired
 +    elim (cond (eqb k 0) left right) [
 +        field_reg loc ↦ some (update after dest (field_result loc))
 +      | word_bits n ↦ some (update after dest (word_bits n))
 +      | _ ↦ none ]
-+  word_body _ _ _ _ _ _ _ = none
++  word_body _ _ _ _ _ _ _ _ = none
 +
 +  -- A bound field is constructed before storage. Check its provenance here:
 +  -- an aggregate Location alone no longer identifies its constructor type.
@@ -390,7 +430,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +        block (block (assign a (extract (copy src1) zero zero) ⨾
 +          Statement.store (deref (copy p) s) (copy a1) ⨾ exit (suc zero) ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ read) ⨾
 +      assign ret (operand (copy dest)) ⨾ skip) = do
-+    _ ← elim (word_field state.context outer) [ some true ↦ some tt | _ ↦ none ]
++    _ ← elim (word_field state.context outer) [ some only_words ↦ some tt | _ ↦ none ]
 +    _ ← only_if (eqb d d1 && eqb e e1 && eqb f f1 && eqb src src1 && eqb a a1 && eqb result ret) tt
 +    _ ← only_if (eqb ptr p && same_private_ty pair_ty ty && same_private_ty ty s) tt
 +    initial ← private_slot state env ptr ty
@@ -399,7 +439,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +          same_private_ty outer te && same_private_ty outer tf && same_private_ty outer tsrc &&
 +          same_private_ty pair_ty ta) tt | _ ↦ none ]
 +    -- The other reserved locals are generic, disjoint from all read temporaries.
-+    word_read false ptr ty dest read (update initial ret expired)
++    word_read bare_words ptr ty dest read (update initial ret expired)
 +  bound_slot _ _ _ _ _ _ _ = none
 +
 +  abbrev bound_body : State → PrivateEnv → Local → Body → Option PrivateValue
@@ -414,7 +454,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  bound_body state env result (assign a (construct t zero [ copy x, copy y ]) ⨾ rest) = do
 +    left ← word_source env x
 +    right ← word_source env y
-+    init ← wrap_words state.context env a t rest
++    init ← wrap_words state.context only_words none env a t rest
 +    k ← bound_slot state init.0 init.1 init.2 t result init.3
 +    some (cond (eqb k 0) left right)
 +  bound_body _ _ _ _ = none
@@ -647,7 +687,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2223,18 @@
+@@ -1589,3 +2263,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -666,7 +706,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2246,40 @@
+@@ -1597,2 +2286,44 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -688,7 +728,11 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +          | none ↦ elim (word_field state.context (Ty.generic i)) [
 +              some field ↦ do
 +                initial ← private_slot state (mixed_input state) ptr (Ty.generic i)
-+                word_body state.context field ptr (Ty.generic i) dest body initial
++                elim field [
++                    tag_then_words ↦ do
++                      (after, tag, rest) ← word_tag initial body
++                      word_body state.context tag_then_words (some tag) ptr (Ty.generic i) dest rest after
++                  | layout ↦ word_body state.context layout none ptr (Ty.generic i) dest body initial ]
 +            | _ ↦ private_body state (Statement.with_storage ptr (Ty.generic i) body ⨾ skip) (incoming_value state) ] ] ]
 +      let finish = finish_byte dest live next
 +      let forward : Location → Continuation = λ loc st.
@@ -707,7 +751,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2407,11 @@
+@@ -1720,5 +2451,11 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

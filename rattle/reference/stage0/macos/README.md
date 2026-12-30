@@ -2712,7 +2712,26 @@ both copies into the wrapper, then checks the initializing store and both
 `WordFieldMir.antt.in` exercises both indices and rejects malformed declarations,
 sources, copies, stores, projections, pointer escape and invalid indices.
 
-For `let a = m.words; a[0]` and `a[1]`, use a fresh output directory:
+For a local single-variant struct with exactly `words: [u32; 2]` and `tag: u8`
+in either declaration order, run:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-tagged-words "$ANTT" "$OUT"
+```
+
+`tagged_words.rt` reads `m.words[0]` and `m.words[1]` directly in each order.
+It reverses the input pair for the tag-first struct. `tagged_words.c` checks
+the four scalar exports against two independent C structs on arm64. Expect
+`tagged_words pairs=64 calls=256 mismatches=0`.
+
+The tag must be an in-range `u8` literal. `storage.patch` checks its copies,
+the array copies and both constructor operands in declaration order. Both
+addresses must project the declared array field of the same local slot.
+`TaggedWordsMir.antt.in` checks both indices and rejects malformed declarations,
+swapped operands, broken copies, temporary reuse, inconsistent projections,
+writes and invalid indices. Only the selected `u32` leaves the slot.
+
+For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 
 ```sh
 /usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-bound-words "$ANTT" "$OUT"
