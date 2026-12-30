@@ -2039,18 +2039,42 @@ Swift, FFI, devices and machine code.
 
 ### Quick C smoke test for the four macOS exports
 
-From the repository root on Apple silicon, point `obj` at an existing arm64
-macOS `education.o` from a grade-enabled web build and `out` at a fresh writable
-directory. This example uses [education.h](education.h) and links directly:
+From the repository root on Apple silicon, point `asm` at the retained assembly
+and `out` at a fresh writable directory. Use an arm64 `generated.s` from a
+grade-enabled web build, and assemble the Rattle exports and link the C host
+with the **same macOS 13.0 deployment target**; the target recorded in the
+final executable does not lower an input object's minimum OS. This example
+uses [education.h](education.h):
 
 ```sh
 src=rattle/reference/stage0/macos
-obj=/path/to/out/web/education.o
+asm=/path/to/out/web/education/generated.s
 out=/path/to/scratch
+/usr/bin/clang -arch arm64 -target arm64-apple-macos13.0 \
+    -mmacosx-version-min=13.0 -c "$asm" -o "$out/education.o" &&
 /usr/bin/clang -std=c11 -Wall -Wextra -Werror -target arm64-apple-macos13.0 \
-    "$src/education_smoke.c" "$obj" -o "$out/education_smoke" &&
+    -mmacosx-version-min=13.0 \
+    "$src/education_smoke.c" "$out/education.o" -o "$out/education_smoke" &&
+    /usr/bin/xcrun vtool -show-build "$out/education.o" "$out/education_smoke" &&
     "$out/education_smoke"
 ```
+
+If starting from an existing object built with another deployment target, such
+as a SwiftPM build where `--macos-deployment-target 13.0` sets the package
+manifests, use its retained `generated.s` as `asm` and reassemble it first:
+
+```sh
+/usr/bin/clang -arch arm64 -target arm64-apple-macos13.0 \
+    -mmacosx-version-min=13.0 -c "$asm" -o "$out/education.o"
+/usr/bin/clang -std=c11 -Wall -Wextra -Werror -target arm64-apple-macos13.0 \
+    -mmacosx-version-min=13.0 "$src/education_smoke.c" "$out/education.o" \
+    -o "$out/education_smoke"
+```
+
+Check that both the object and executable report `minos 13.0` with
+`xcrun vtool -show-build`; linking an object with a higher minimum can produce
+a deployment-target mismatch warning even when the final executable is marked
+13.0.
 
 [education_smoke.c](education_smoke.c) prints `education smoke: PASS` and exits
 0 after 11 fixed checks. The first mismatch prints the call and both values to
