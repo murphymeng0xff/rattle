@@ -2694,6 +2694,27 @@ the unselected lane, and forwards only the final `u32` load. `WordsMir.antt.in`
 requires both indices to render and rejects malformed slots, sources, types,
 projection chains and out-of-range indices before emitting the original exports.
 
+For a dynamic `usize` read of a standalone pair, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-guarded-words "$ANTT" "$OUT"
+```
+
+`guarded_words.rt` exports `(u32, u32, usize) -> u32` functions with the shape
+`if i < 2 { let a: [u32; 2] = [x, y]; a[i] } else { 7 }`. The second export
+reverses the pair and returns `4294967294` on a miss. The patch checks the
+whole branch, both exits and the result join. Both element addresses must use
+the initialized private slot and copies of the same guarded local. Two 64-bit
+equality tests select lane 0 or 1; all other indices return the original `u32`
+literal. No array address is emitted. This path does not cover construction
+before the guard, array fields, writes or unguarded dynamic word reads.
+
+`GuardedWordsMir.antt.in` checks accepted reads and rejects malformed guards,
+copy chains, joins, slots, types and projections before rendering both exports.
+The arm64 C host compares 64 pairs at indices 0, 1, 2, 3, `UINT32_MAX`, 2^32,
+2^32 + 1, 2^63 and `SIZE_MAX`. Expect
+`guarded_words hits=256 misses=896 mismatches=0`.
+
 For direct reads of a local array field, choose a new output directory:
 
 ```sh
