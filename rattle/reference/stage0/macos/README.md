@@ -2039,16 +2039,18 @@ Swift, FFI, devices and machine code.
 
 ### Quick C smoke test for the four macOS exports
 
-From the repository root on Apple silicon, point `asm` at the retained assembly
-and `out` at a fresh writable directory. Use an arm64 `generated.s` from a
-grade-enabled web build, and assemble the Rattle exports and link the C host
-with the **same macOS 13.0 deployment target**; the target recorded in the
-final executable does not lower an input object's minimum OS. This example
-uses [education.h](education.h):
+From the repository root on Apple silicon, point `grade` at the output directory
+from the `start-grade` example above, and `out` at a fresh writable directory.
+That command retains the grade-enabled export at
+`$grade/emit/approval_grade/generated.s`; use it to assemble the Rattle exports
+and link the C host with the **same macOS 13.0 deployment target**. The target
+recorded in the final executable does not lower an input object's minimum OS.
+This example uses [education.h](education.h):
 
 ```sh
 src=rattle/reference/stage0/macos
-asm=/path/to/out/web/education/generated.s
+grade=/path/to/scratch/grade-demo-1
+asm="$grade/emit/approval_grade/generated.s"
 out=/path/to/scratch
 /usr/bin/clang -arch arm64 -target arm64-apple-macos13.0 \
     -mmacosx-version-min=13.0 -c "$asm" -o "$out/education.o" &&
@@ -2059,9 +2061,11 @@ out=/path/to/scratch
     "$out/education_smoke"
 ```
 
-If starting from an existing object built with another deployment target, such
-as a SwiftPM build where `--macos-deployment-target 13.0` sets the package
-manifests, use its retained `generated.s` as `asm` and reassemble it first:
+If starting from an existing `education.o` built with another deployment
+target, use the retained generated assembly for that same export as `asm` and
+reassemble it first. For a SwiftPM build, `--macos-deployment-target 13.0` sets
+the package manifests; the explicit clang target below sets it for this object
+and C host as well:
 
 ```sh
 /usr/bin/clang -arch arm64 -target arm64-apple-macos13.0 \
