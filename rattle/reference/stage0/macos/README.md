@@ -2726,13 +2726,32 @@ For a guarded read of a local struct's only field, use a fresh output directory:
 reversed pair. The patch checks that `M` has just one `[u32; 2]` field,
 follows the pair through the struct constructor and store, and requires both
 addresses to project field 0 of the same slot using the guarded index. It
-reuses the standalone pair's full-width comparisons. Tagged structs and
-separately bound arrays are outside this dynamic path.
+reuses the standalone pair's full-width comparisons.
 
 `GuardedFieldMir.antt.in` checks valid reads and rejects mismatched declarations,
 constructors, sources, slots, projections, types, guards and writes. The arm64
 C host checks the same 64 pairs and nine indices as `guarded_words`, including
 2^32 and `SIZE_MAX`. Expect `guarded_field hits=256 misses=896 mismatches=0`.
+
+For a guarded read with a `u8` tag before or after the pair, run:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-guarded-tagged-words "$ANTT" "$OUT"
+```
+
+`guarded_tagged_words.rt` constructs a local single-variant struct inside the
+`i < 2` arm and reads `m.words[i]` directly. The scalar exports use `[x, y]`
+and `[y, x]` respectively. The backend checks the `u8` literal and copies in
+declaration order, then requires both addresses to project the declared pair
+from the initialized slot with the same guarded index. Two full-width `usize`
+comparisons select the inputs for 0 and 1; all other indices return the
+original fallback (7 or 4294967294). Separately bound arrays, writes and
+construction before the guard are outside this dynamic path.
+
+`GuardedTaggedWordsMir.antt.in` checks both orders and rejects malformed tags,
+declarations, sources, temporaries, guards, stores and projections. The arm64
+C host compares 64 ordered pairs at nine indices including 0, 1, 2, 2^32,
+2^32 + 1 and `SIZE_MAX`. Expect `guarded_tagged_words hits=256 misses=896 mismatches=0`.
 
 For direct constant reads of a local array field, choose a new output directory:
 

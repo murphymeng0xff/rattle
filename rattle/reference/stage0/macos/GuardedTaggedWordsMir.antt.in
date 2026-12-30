@@ -1,0 +1,105 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Rvalue, Statement, Ty, address_of, assign, block, bool, constant,
+    construct, copy, deref, element_of, exit, field_of, generic, int, load, lt, non_null,
+    operand, raw_pointer, return, skip, store, u8, u32, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Vary the first export only. The pair is generic 2 in the declaration and 4 in the function.
+abbrev accepts : List (List Ty) → Ty → Ty → Ty → Body → Bool
+accepts variants tag first second body = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
+        entry ∷ _ ↦
+          let wrapper = of_type tid (record decl { variants = variants }) in
+          let w = int u32 in
+          let t = generic 6 in
+          let probe = record f { variables = [ w, w, w, usize, w, usize, usize, usize, usize, bool,
+                generic 4, generic 4, tag, tag, first, second, t, t, t, non_null, usize, usize, usize,
+                non_null, raw_pointer, usize, w, w, non_null ]; body = body } in
+          elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [
+              none ↦ false | _ ↦ true ]
+      | _ ↦ false ]
+  | _ ↦ false ]
+
+abbrev branch : Ty → ℕ → Body → Body
+branch ty limit body = block (
+    assign 4 (operand (copy 0)) ⨾ assign 5 (operand (copy 1)) ⨾ assign 6 (operand (copy 2)) ⨾
+    block (block (assign 8 (operand (copy 6)) ⨾ assign 9 (operand (copy 8)) ⨾
+        assign 10 (operand (constant usize limit)) ⨾ assign 11 (operand (copy 9)) ⨾
+        assign 12 (Rvalue.binary lt ty (copy 11) (copy 10)) ⨾
+        Statement.cond (copy 12) skip (exit 0 ⨾ skip) ⨾
+        with_storage 22 (generic 6) body ⨾ assign 7 (operand (copy 29)) ⨾ exit 1 ⨾ skip) ⨾
+      assign 30 (operand (constant (int u32) 7)) ⨾ assign 7 (operand (copy 30)) ⨾ skip) ⨾
+    assign 3 (operand (copy 7)) ⨾ skip) ⨾ return (copy 3) ⨾ skip
+
+abbrev pair : ℕ → Body → Body
+pair y tail = assign 13 (construct (generic 4) 0 [ copy 4, copy y ]) ⨾ assign 14 (operand (copy 13)) ⨾ tail
+
+abbrev tag_init : ℕ → ℕ → Body → Body
+tag_init n src tail = assign 15 (operand (constant (int u8) n)) ⨾ assign 16 (operand (copy src)) ⨾ tail
+
+abbrev init : ℕ → ℕ → ℕ → ℕ → List Operand → Place → Body → Body
+init x y dst variant args target tail =
+    assign 17 (operand (copy x)) ⨾ assign dst (operand (copy y)) ⨾
+    assign 19 (construct (generic 6) variant args) ⨾ assign 20 (operand (copy 19)) ⨾
+    block (block (assign 21 (operand (copy 20)) ⨾ store target (copy 21) ⨾
+        exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev read : ℕ → Place → Place → ℕ → Body
+read index p q via =
+    assign 23 (operand (copy index)) ⨾ assign 24 (operand (copy 23)) ⨾ assign 25 (operand (copy 24)) ⨾
+    assign 26 (address_of (element_of p (copy 25))) ⨾
+    assign 27 (address_of (deref (copy 26) (int u32))) ⨾ assign 28 (operand (copy via)) ⨾
+    assign 26 (address_of (element_of q (copy 28))) ⨾ assign 29 (load (deref (copy 26) (int u32))) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 4 in
+  let t = generic 6 in
+  let b = int u8 in
+  let w = int u32 in
+  let p = deref (copy 22) t in
+  let q = deref (copy 31) t in
+  let f = field_of p 0 0 in
+  let g = field_of p 0 1 in
+  let args = [ copy 17, copy 18 ] in
+  let get = read 6 f f 24 in
+  let build = init 14 16 18 0 args p in
+  let swapped = init 16 14 18 0 args p in
+  let tag = tag_init 255 15 in
+  let valid = pair 5 (tag (build get)) in
+  let decl = [ [ generic 2, b ] ] in
+  let test = accepts decl b a b in
+  let guard = branch usize 2 in
+  let ok : Body → Bool = λ body. test (guard body) in
+  let reverse : Body → Bool = λ body. accepts [ [ b, generic 2 ] ] b b a (guard body) in
+  let constructed : Body → Bool = λ body. ok (pair 5 (tag body)) in
+  let loaded : Body → Bool = λ body. constructed (build body) in
+  ok valid && reverse (tag (pair 5 (swapped (read 6 g g 24)))) &&
+  not (reverse (tag (pair 5 (swapped get)))) && not (reverse (pair 5 (tag (swapped (read 6 g g 24))))) &&
+  not (reverse (pair 5 (swapped (read 6 g g 24)))) &&
+  not (accepts [ [ generic 2, w ] ] b a b (guard valid)) &&
+  not (accepts [ [ generic 2, b ], [] ] b a b (guard valid)) &&
+  not (accepts decl w a b (guard valid)) && not (accepts decl b b a (guard valid)) &&
+  not (test (branch usize 3 valid)) && not (test (branch w 2 valid)) &&
+  not (test (with_storage 22 t valid ⨾ return (copy 29) ⨾ skip)) &&
+  not (ok (pair 5 (tag_init 256 15 (build get)))) && not (ok (pair 5 (tag_init 7 4 (build get)))) &&
+  not (ok (pair 6 (tag (build get)))) && not (ok (pair 5 (build get))) &&
+  not (constructed (init 13 16 18 0 args p get)) && not (constructed (init 14 15 18 0 args p get)) &&
+  not (constructed (init 14 16 16 0 [ copy 17, copy 16 ] p get)) &&
+  not (constructed (init 14 16 18 1 args p get)) && not (constructed (init 14 16 18 0 args q get)) &&
+  not (constructed (init 14 16 18 0 [ copy 18, copy 17 ] p get)) &&
+  not (loaded (read 6 g f 24)) && not (loaded (read 6 f g 24)) &&
+  not (loaded (read 6 (field_of q 0 0) f 24)) && not (loaded (read 6 f (field_of q 0 0) 24)) &&
+  not (loaded (read 6 f (field_of p 1 0) 24)) && not (loaded (read 6 f (field_of (deref (copy 22) a) 0 0) 24)) &&
+  not (loaded (read 10 f f 24)) && not (loaded (read 6 f f 10)) &&
+  not (loaded (store (element_of f (copy 6)) (copy 4) ⨾ get))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none
