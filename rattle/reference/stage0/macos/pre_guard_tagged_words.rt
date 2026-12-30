@@ -1,0 +1,17 @@
+#[derive(Copy)]
+pub struct WordsFirst { pub words: [u32; 2], pub tag: u8 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_words_first(x: u32, y: u32, i: usize) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 255 };
+    if i < 2 { m.words[i] } else { 7 }
+}
+
+#[derive(Copy)]
+pub struct TagFirst { pub tag: u8, pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_tag_first(x: u32, y: u32, i: usize) -> u32 {
+    let m = TagFirst { tag: 0, words: [y, x] };
+    if i < 2 { m.words[i] } else { 4294967294 }
+}

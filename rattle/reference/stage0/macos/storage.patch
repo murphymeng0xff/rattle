@@ -44,7 +44,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1595,780 @@
+@@ -1560,3 +1595,781 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -594,7 +594,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      assign i (operand (copy (suc (suc zero)))) ⨾ Statement.with_storage ptr ty body ⨾
 +      assign out (operand (copy join)) ⨾ skip) ⨾ return (copy result) ⨾ skip) = do
 +    _ ← only_if (eqb out result) tt
-+    field ← elim (word_field state.context ty) [ some bare_words ↦ some bare_words | some only_words ↦ some only_words | _ ↦ none ]
++    field ← word_field state.context ty
 +    r ← elim (state.locals 2) [ some (register (k_int u64) reg) ↦ some reg | _ ↦ none ]
 +    initial ← private_slot state (update (mixed_input state) 2 expired) ptr ty
 +    left ← field_location initial 0 (int u32)
@@ -603,7 +603,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ts ← mixed_temps initial temps
 +    _ ← elim ts [ [ int u32, int u32, usize, int u32, int u32 ] ↦ some tt | _ ↦ none ]
 +    let env = update (update (reserve_words initial temps) x (field_reg left)) y (field_reg right)
-+    (first, second, after, branch) ← guarded_init state.context field none env ptr ty body
++    (reserved, tag, rest) ← word_prefix field env body
++    (first, second, after, branch) ← guarded_init state.context field tag reserved ptr ty rest
 +    word_branch field r ptr ty i join first second after branch
 +  guarded_words _ _ _ _ = none
 +
@@ -825,7 +826,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2401,18 @@
+@@ -1589,3 +2402,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -844,7 +845,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2424,41 @@
+@@ -1597,2 +2425,41 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -886,7 +887,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2586,14 @@
+@@ -1720,5 +2587,14 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

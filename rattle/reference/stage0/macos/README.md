@@ -2794,8 +2794,8 @@ reversed pair with fallback 4294967294. The slot encloses both arms. The
 patch checks the single `[u32; 2]` field and its initialization, then requires
 both addresses to project field 0 of that slot using the same checked `usize`.
 Both arms must feed the same result. Full-width comparisons select lanes 0
-and 1 and preserve the fallback for every other index. Fixed indices, tagged
-structs, separately bound fields and writes are outside this path.
+and 1 and preserve the fallback for every other index. Fixed indices,
+separately bound fields and writes are outside this path.
 
 `PreGuardFieldMir.antt.in` checks valid reads and rejects mismatched layouts,
 initializers, guards, slots, fields, indices and joins. The arm64 C host tests
@@ -2814,13 +2814,31 @@ and `[y, x]` respectively. The backend checks the `u8` literal and copies in
 declaration order, then requires both addresses to project the declared pair
 from the initialized slot with the same guarded index. Two full-width `usize`
 comparisons select the inputs for 0 and 1; all other indices return the
-original fallback (7 or 4294967294). Separately bound arrays, writes and
-construction before the guard are outside this dynamic path.
+original fallback (7 or 4294967294). Separately bound arrays and writes are
+outside this dynamic path.
 
 `GuardedTaggedWordsMir.antt.in` checks both orders and rejects malformed tags,
 declarations, sources, temporaries, guards, stores and projections. The arm64
 C host compares 64 ordered pairs at nine indices including 0, 1, 2, 2^32,
 2^32 + 1 and `SIZE_MAX`. Expect `guarded_tagged_words hits=256 misses=896 mismatches=0`.
+
+For the same two layouts constructed **before** the guard, use a fresh directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-pre-guard-tagged-words "$ANTT" "$OUT"
+```
+
+`pre_guard_tagged_words.rt` initializes the slot before `if i < 2`, so it
+encloses both arms. Only a single variant with `[u32; 2]` and a literal `u8`
+tag in declaration order qualifies here. Both addresses must project the pair
+(field 0 or 1) from that slot using the same full-width `usize` checked by the
+guard. The true arm must skip the fallback and both arms must join at one result.
+
+`PreGuardTaggedWordsMir.antt.in` checks both orders and rejects malformed tags,
+layouts, stores, bounds, projections, indices and joins. The arm64 C host checks
+64 ordered pairs at nine indices including 0, 1, 2, 2^32, 2^32 + 1 and `SIZE_MAX`
+against explicit lane choices and fallbacks 7 and 4294967294. Expect
+`pre_guard_tagged_words hits=256 misses=896 mismatches=0`.
 
 For direct constant reads of a local array field, choose a new output directory:
 
