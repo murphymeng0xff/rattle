@@ -2734,14 +2734,35 @@ reverses the pair and returns `4294967294` on a miss. The patch checks the
 whole branch, both exits and the result join. Both element addresses must use
 the initialized private slot and copies of the same guarded local. Two 64-bit
 equality tests select lane 0 or 1; all other indices return the original `u32`
-literal. No array address is emitted. This path does not cover construction
-before the guard, writes or unguarded dynamic word reads.
+literal. No array address is emitted. Writes and unguarded dynamic word reads
+remain unsupported.
 
 `GuardedWordsMir.antt.in` checks accepted reads and rejects malformed guards,
 copy chains, joins, slots, types and projections before rendering both exports.
 The arm64 C host compares 64 pairs at indices 0, 1, 2, 3, `UINT32_MAX`, 2^32,
 2^32 + 1, 2^63 and `SIZE_MAX`. Expect
 `guarded_words hits=256 misses=896 mismatches=0`.
+
+For a standalone pair initialized **before** the guard, use a fresh directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-pre-guard-words "$ANTT" "$OUT"
+```
+
+`pre_guard_words.rt` uses the same scalar signature with
+`let a: [u32; 2] = [x, y]; if i < 2 { a[i] } else { 7 }`. Two more exports
+reverse the inputs and read `a[0]` or `a[1]`. The slot now encloses both arms.
+The patch checks the constructor and store, both projections of that slot,
+the unsigned `usize` comparison, both exits and the shared result through the
+return. Only the checked local or a `usize` literal 0 or 1 may select a lane.
+Even for a fixed lane, all other guard inputs return the original `u32`
+fallback. This shape excludes struct fields and intervening writes.
+
+`PreGuardWordsMir.antt.in` tests all three index forms and rejects malformed
+initialization, guards, projections, loads and joins. The arm64 C host compares
+the three exports over the same 64 pairs and nine indices as `guarded_words`,
+including 2^32, 2^32 + 1 and `SIZE_MAX`. Expect
+`pre_guard_words hits=384 misses=1344 mismatches=0`.
 
 For a guarded read of a local struct's only field, use a fresh output directory:
 

@@ -1,0 +1,17 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_words(x: u32, y: u32, i: usize) -> u32 {
+    let a: [u32; 2] = [x, y];
+    if i < 2 { a[i] } else { 7 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_first(x: u32, y: u32, i: usize) -> u32 {
+    let a: [u32; 2] = [y, x];
+    if i < 2 { a[0] } else { 4294967295 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_second(x: u32, y: u32, i: usize) -> u32 {
+    let a: [u32; 2] = [y, x];
+    if i < 2 { a[1] } else { 2147483648 }
+}

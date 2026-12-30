@@ -1,0 +1,100 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Rvalue, Statement, Ty, address_of, assign, block, bool, constant,
+    construct, copy, deref, element_of, exit, field_of, generic, int, le, load, lt, non_null,
+    operand, raw_pointer, return, skip, store, u8, u32, u64, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep the frontend's array declaration and replace only the first export's body and locals.
+abbrev accepts : Ty → Ty → Ty → Body → Bool
+accepts index slot scratch body = elim mir.1 [
+    of_code id f ∷ rest ↦
+      let w = int u32 in
+      let a = generic 3 in
+      let probe = record f { variables = [ w, w, w, index, a, a, slot, a, w, usize, usize, usize,
+            usize, bool, usize, usize, usize, scratch, raw_pointer, usize, w, w, non_null ]; body = body } in
+      elim (render_exports linked mac (mir.0, of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev read : Operand → Place → Place → ℕ → ℕ → Ty → Body → Body
+read index p q via scratch ty tail =
+    assign 17 (operand index) ⨾ assign 18 (operand (copy 17)) ⨾ assign 19 (operand (copy 18)) ⨾
+    assign 20 (address_of (element_of p (copy 19))) ⨾
+    assign 21 (address_of (deref (copy 20) (int u32))) ⨾ assign 22 (operand (copy via)) ⨾
+    assign 20 (address_of (element_of q (copy 22))) ⨾ assign 23 (load (deref (copy scratch) ty)) ⨾ tail
+
+abbrev branch : Operand → Rvalue → Statement → ℕ → ℕ → Body → Body
+branch bound test guard join bits hit =
+    block (block (assign 12 (operand (copy 6)) ⨾ assign 13 (operand (copy 12)) ⨾
+        assign 14 (operand bound) ⨾ assign 15 (operand (copy 13)) ⨾ assign 16 test ⨾ guard ⨾ hit) ⨾
+      assign 24 (operand (constant (int u32) bits)) ⨾ assign join (operand (copy 24)) ⨾ skip) ⨾ skip
+
+abbrev init : Ty → ℕ → ℕ → ℕ → ℕ → Body → Body
+init ty y src ptr depth rest =
+    assign 7 (construct ty 0 [ copy 4, copy y ]) ⨾ assign 8 (operand (copy src)) ⨾
+    block (block (assign 10 (operand (copy 8)) ⨾ store (deref (copy ptr) ty) (copy 10) ⨾
+        exit depth ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ rest
+
+abbrev body : Ty → ℕ → ℕ → Body → Body
+body ty join result slot = block (
+    assign 4 (operand (copy 0)) ⨾ assign 5 (operand (copy 1)) ⨾ assign 6 (operand (copy 2)) ⨾
+    with_storage 9 ty slot ⨾ assign 3 (operand (copy join)) ⨾ skip) ⨾ return (copy result) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 3 in
+  let w = int u32 in
+  let p = deref (copy 9) a in
+  let q = deref (copy 25) a in
+  let tail = assign 11 (operand (copy 23)) ⨾ exit 1 ⨾ skip in
+  let get = read (copy 6) p p 18 20 w in
+  let hit = get tail in
+  let limit = constant usize 2 in
+  let test = Rvalue.binary lt usize (copy 15) (copy 14) in
+  let guard = Statement.cond (copy 16) skip (exit 0 ⨾ skip) in
+  let arms = branch limit test guard in
+  let valid = arms 11 7 hit in
+  let start = init a 5 7 9 1 in
+  let full = body a 11 3 in
+  let ok = accepts usize non_null non_null in
+  let stored : Body → Bool = λ s. ok (full s) in
+  let guarded : Body → Bool = λ b. stored (start b) in
+  let loaded : Body → Bool = λ h. guarded (arms 11 7 h) in
+  let indexed : Operand → Bool = λ i. loaded (read i p p 18 20 w tail) in
+  guarded valid && indexed (constant usize 0) && indexed (constant usize 1) &&
+  guarded (arms 11 4294967295 hit) &&
+  not (accepts (int u64) non_null non_null (full (start valid))) &&
+  not (accepts usize raw_pointer non_null (full (start valid))) &&
+  not (accepts usize non_null raw_pointer (full (start valid))) &&
+  not (stored valid) && not (stored (init (generic 1) 5 7 9 1 valid)) &&
+  not (stored (init a 6 7 9 1 valid)) && not (stored (init a 5 8 9 1 valid)) &&
+  not (stored (init a 5 7 25 1 valid)) && not (stored (init a 5 7 9 0 valid)) &&
+  not (guarded (branch (constant usize 3) test guard 11 7 hit)) &&
+  not (guarded (branch (constant usize 4294967298) test guard 11 7 hit)) &&
+  not (guarded (branch (constant w 2) test guard 11 7 hit)) &&
+  not (guarded (branch limit (Rvalue.binary le usize (copy 15) (copy 14)) guard 11 7 hit)) &&
+  not (guarded (branch limit (Rvalue.binary lt usize (copy 14) (copy 15)) guard 11 7 hit)) &&
+  not (guarded (branch limit test (Statement.cond (copy 16) (exit 0 ⨾ skip) skip) 11 7 hit)) &&
+  not (guarded (branch limit test (Statement.cond (copy 16) skip (exit 1 ⨾ skip)) 11 7 hit)) &&
+  not (guarded (arms 3 7 hit)) && not (guarded (arms 11 4294967296 hit)) &&
+  not (ok (body a 23 3 (start valid))) && not (ok (body a 11 23 (start valid))) &&
+  not (loaded (get (assign 3 (operand (copy 23)) ⨾ exit 1 ⨾ skip))) &&
+  not (loaded (get (assign 11 (operand (copy 4)) ⨾ exit 1 ⨾ skip))) &&
+  not (loaded (get (assign 11 (operand (copy 23)) ⨾ exit 0 ⨾ skip))) &&
+  not (indexed (copy 2)) && not (indexed (copy 14)) && not (indexed (constant w 1)) &&
+  not (indexed (constant usize 2)) && not (indexed (constant usize 4294967296)) &&
+  not (loaded (read (copy 6) q p 18 20 w tail)) && not (loaded (read (copy 6) p q 18 20 w tail)) &&
+  not (loaded (read (copy 6) (field_of p 0 0) (field_of p 0 0) 18 20 w tail)) &&
+  not (loaded (read (copy 6) p p 14 20 w tail)) && not (loaded (read (copy 6) p p 18 9 w tail)) &&
+  not (loaded (read (copy 6) p p 18 20 (int u8) tail)) &&
+  not (loaded (store (element_of p (copy 6)) (copy 4) ⨾ hit)) &&
+  not (loaded (assign 6 (operand (copy 14)) ⨾ hit))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none
