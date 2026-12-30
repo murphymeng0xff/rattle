@@ -2722,6 +2722,23 @@ the unselected lane, and forwards only the final `u32` load. `WordsMir.antt.in`
 requires both indices to render and rejects malformed slots, sources, types,
 projection chains and out-of-range indices before emitting the original exports.
 
+For one update followed by a read of a standalone pair, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-words-write "$ANTT" "$OUT"
+```
+
+`words_write.rt` exports four `(u32, u32, u32) -> u32` functions. Each builds
+`[x, y]`, writes `z` at index 0 or 1 and reads either index. The arm64 C host
+updates its own array for every triple of eight values, including `UINT32_MAX`.
+Expect `words_write triples=512 calls=2048 mismatches=0`.
+
+`storage.patch` forwards the replacement only when the two constant `usize`
+indices agree. `WordsWriteMir.antt.in` checks all four combinations and rejects
+wrong slots, projection pointers, types, broken copies, reused temporaries,
+dynamic or out-of-range indices and repeated updates. This path requires one
+private `[u32; 2]` slot and a final scalar load; it does not update array fields.
+
 For a dynamic `usize` read of a standalone pair, use a fresh output directory:
 
 ```sh

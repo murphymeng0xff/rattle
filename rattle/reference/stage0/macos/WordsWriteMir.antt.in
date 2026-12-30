@@ -1,0 +1,76 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, generic, int, load, non_null, operand, raw_pointer, return, skip,
+    store, u8, u32, unit, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Retain the first export's three scalar parameters and generic table.
+abbrev test : Ty → Ty → Body → Bool
+test scratch value_ty tail = elim mir.1 [
+    of_code id f ∷ rest ↦
+      let t = generic 4 in
+      let probe = record f { variables = [ non_null, t, t, t, int u32, int u32,
+            usize, usize, usize, scratch, raw_pointer, usize, value_ty, usize, unit, unit,
+            usize, usize, usize, raw_pointer, usize, int u32, non_null, int u32 ];
+            body = with_storage 3 t (
+              assign 4 (construct t 0 [ copy 0, copy 1 ]) ⨾ assign 5 (operand (copy 4)) ⨾
+              block (block (assign 6 (operand (copy 5)) ⨾ store (deref (copy 3) t) (copy 6) ⨾
+                exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ return (copy 24) ⨾ skip } in
+      elim (render_exports linked mac (mir.0, of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev slot : Place
+slot = deref (copy 3) (generic 4)
+
+abbrev read : Operand → Place → ℕ → ℕ → Body
+read index p r i =
+    assign i (operand index) ⨾ assign 20 (operand (copy i)) ⨾ assign 21 (operand (copy 20)) ⨾
+    assign r (address_of (element_of p (copy 21))) ⨾
+    assign 22 (address_of (deref (copy r) (int u32))) ⨾ assign 23 (operand (copy 20)) ⨾
+    assign r (address_of (element_of p (copy 23))) ⨾ assign 24 (load (deref (copy r) (int u32))) ⨾ skip
+
+abbrev write : Operand → Place → Place → ℕ → ℕ → ℕ → ℕ → Place → ℕ → Body → Body
+write index p q src via j r target v tail =
+    assign 7 (operand (copy src)) ⨾ assign 8 (operand (copy 7)) ⨾
+    assign 9 (operand index) ⨾ assign 10 (operand (copy 9)) ⨾ assign 11 (operand (copy 10)) ⨾
+    assign 12 (address_of (element_of p (copy 11))) ⨾
+    assign 13 (address_of (deref (copy r) (int u32))) ⨾ assign 14 (operand (copy 10)) ⨾
+    assign 15 (operand (copy via)) ⨾ assign 16 (operand (copy j)) ⨾
+    assign 12 (address_of (element_of q (copy 16))) ⨾ store target (copy v) ⨾
+    assign 17 (operand (constant unit 0)) ⨾ assign 18 (operand (copy 17)) ⨾ tail
+
+abbrev checks : Bool
+checks =
+  let word = int u32 in
+  let ok = test non_null word in
+  let z = constant usize 0 in
+  let o = constant usize 1 in
+  let p = slot in
+  let q = deref (copy 25) (generic 4) in
+  let target = deref (copy 12) word in
+  let put : Operand → Body → Body = λ i. write i p p 2 8 10 12 target 15 in
+  let first = read z p 12 19 in
+  let second = read o p 12 19 in
+  let valid = put z first in
+  ok valid && ok (put z second) && ok (put o first) && ok (put o second) &&
+  not (test raw_pointer word valid) && not (test non_null (int u8) valid) &&
+  not (ok (put (constant usize 2) first)) && not (ok (put (copy 0) first)) &&
+  not (ok (put (constant word 0) first)) && not (ok (put z (read (constant usize 2) p 12 19))) &&
+  not (ok (put z (read (copy 0) p 12 19))) && not (ok (put z (read o q 12 19))) &&
+  not (ok (put z (read o p 25 19))) && not (ok (put z (read o p 12 14))) &&
+  not (ok (write z p q 2 8 10 12 target 15 first)) && not (ok (write z q p 2 8 10 12 target 15 first)) &&
+  not (ok (write z p p 26 8 10 12 target 15 first)) && not (ok (write z p p 2 7 10 12 target 15 first)) &&
+  not (ok (write z p p 2 8 9 12 target 15 first)) && not (ok (write z p p 2 8 10 25 target 15 first)) &&
+  not (ok (write z p p 2 8 10 12 (deref (copy 25) word) 15 first)) &&
+  not (ok (write z p p 2 8 10 12 (deref (copy 12) (int u8)) 15 first)) &&
+  not (ok (write z p p 2 8 10 12 target 8 first)) && not (ok (put o valid))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

@@ -1,0 +1,27 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn write00(x: u32, y: u32, z: u32) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    a[0] = z;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn write01(x: u32, y: u32, z: u32) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    a[0] = z;
+    a[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn write10(x: u32, y: u32, z: u32) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    a[1] = z;
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn write11(x: u32, y: u32, z: u32) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    a[1] = z;
+    a[1]
+}
