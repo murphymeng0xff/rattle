@@ -2737,7 +2737,25 @@ Expect `words_write triples=512 calls=2048 mismatches=0`.
 indices agree. `WordsWriteMir.antt.in` checks all four combinations and rejects
 wrong slots, projection pointers, types, broken copies, reused temporaries,
 dynamic or out-of-range indices and repeated updates. This path requires one
-private `[u32; 2]` slot and a final scalar load; it does not update array fields.
+private `[u32; 2]` slot and a final scalar load.
+
+For the same update and read through a local struct's only field, use a fresh
+output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-word-field-write "$ANTT" "$OUT"
+```
+
+`word_field_write.rt` builds `M { words: [x, y] }`, writes `m.words[w] = z`
+and returns `m.words[r]`. For constant `(w, r)` values 00, 01, 10 and 11,
+the results are `z`, `y`, `x` and `z`. The arm64 host updates an independent
+C struct for each triple. Expect `word_field_write triples=512 calls=2048 mismatches=0`.
+
+The single-write rule accepts only a standalone pair or a single-variant
+struct with just one `[u32; 2]` field. `WordFieldWriteMir.antt.in` varies each
+write and read projection separately: both addresses on each side must use
+the same typed root, variant and field. It also checks scratch reuse and
+rejects wrong types, dynamic or out-of-range indices and a second write.
 
 For a dynamic `usize` read of a standalone pair, use a fresh output directory:
 

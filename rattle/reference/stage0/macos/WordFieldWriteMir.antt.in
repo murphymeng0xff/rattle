@@ -1,0 +1,75 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, field_of, generic, int, load, non_null, operand, raw_pointer,
+    return, skip, store, u8, u32, unit, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Keep field00's signature and generic table. Slot 3 holds M, 4..9 build
+-- and initialize it, 15 is shared scratch and 27 is the scalar result.
+abbrev accepts : Ty → Ty → Body → Bool
+accepts scratch value_ty tail = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦
+      let a = generic 2 in
+      let t = generic 5 in
+      let probe = record f { variables = [ non_null, a, a, a, t, t, t, int u32, int u32,
+            usize, usize, usize, scratch, raw_pointer, usize, value_ty, usize, unit, unit,
+            usize, usize, usize, raw_pointer, usize, int u32, non_null ];
+            body = with_storage 3 t (
+              assign 4 (construct a 0 [ copy 0, copy 1 ]) ⨾ assign 5 (operand (copy 4)) ⨾
+              assign 6 (operand (copy 5)) ⨾ assign 7 (construct t 0 [ copy 6 ]) ⨾
+              assign 8 (operand (copy 7)) ⨾
+              block (block (assign 9 (operand (copy 8)) ⨾ store (deref (copy 3) t) (copy 9) ⨾
+                exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾ return (copy 27) ⨾ skip } in
+      elim (render_exports linked mac (mir.0, of_type tid decl ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev read : Operand → Place → Place → ℕ → Body
+read index p q r =
+    assign 22 (operand index) ⨾ assign 23 (operand (copy 22)) ⨾ assign 24 (operand (copy 23)) ⨾
+    assign r (address_of (element_of p (copy 24))) ⨾
+    assign 25 (address_of (deref (copy r) (int u32))) ⨾ assign 26 (operand (copy 23)) ⨾
+    assign r (address_of (element_of q (copy 26))) ⨾ assign 27 (load (deref (copy r) (int u32))) ⨾ skip
+
+abbrev write : Operand → Place → Place → ℕ → Body → Body
+write index p q r tail =
+    assign 10 (operand (copy 2)) ⨾ assign 11 (operand (copy 10)) ⨾
+    assign 12 (operand index) ⨾ assign 13 (operand (copy 12)) ⨾ assign 14 (operand (copy 13)) ⨾
+    assign 15 (address_of (element_of p (copy 14))) ⨾
+    assign 16 (address_of (deref (copy 15) (int u32))) ⨾ assign 17 (operand (copy 13)) ⨾
+    assign 18 (operand (copy 11)) ⨾ assign 19 (operand (copy 13)) ⨾
+    assign 15 (address_of (element_of q (copy 19))) ⨾ store (deref (copy r) (int u32)) (copy 18) ⨾
+    assign 20 (operand (constant unit 0)) ⨾ assign 21 (operand (copy 20)) ⨾ tail
+
+abbrev checks : Bool
+checks =
+  let ok = accepts non_null (int u32) in
+  let z = constant usize 0 in
+  let o = constant usize 1 in
+  let root = deref (copy 3) (generic 5) in
+  let p = field_of root 0 0 in
+  let put : Operand → Body → Body = λ i. write i p p 15 in
+  let first = read z p p 15 in
+  let second = read o p p 15 in
+  let valid = put z first in
+  let rejects_base : Place → Bool = λ q.
+      not (ok (write z q p 15 first)) && not (ok (write z p q 15 first)) &&
+      not (ok (put z (read z q p 15))) && not (ok (put z (read z p q 15))) in
+  let rejects_index : Operand → Bool = λ i.
+      not (ok (put i first)) && not (ok (put z (read i p p 15))) in
+  ok valid && ok (put z second) && ok (put o first) && ok (put o second) &&
+  rejects_base (field_of root 0 1) && rejects_base (field_of root 1 0) && rejects_base root &&
+  rejects_base (field_of (deref (copy 28) (generic 5)) 0 0) &&
+  rejects_base (field_of (deref (copy 3) (generic 2)) 0 0) &&
+  rejects_index (constant usize 2) && rejects_index (copy 0) && rejects_index (constant (int u32) 0) &&
+  not (accepts raw_pointer (int u32) valid) && not (accepts non_null (int u8) valid) &&
+  not (ok (write z p p 28 first)) && not (ok (put z (read o p p 28))) && not (ok (put o valid))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

@@ -44,7 +44,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1595,809 @@
+@@ -1560,3 +1595,810 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -413,7 +413,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
 +  -- Only the non-null projection scratch may be reused by the final read.
 +  abbrev word_select : WordLayout → Local → Ty → Local → PrivateEnv → PrivateValue → PrivateValue → Body → Option PrivateValue
-+  word_select bare_words ptr ty dest env left right (
++  word_select field ptr ty dest env left right (
 +      assign a (operand (copy src)) ⨾ assign b (operand (copy a1)) ⨾
 +      assign i (operand index) ⨾ assign j (operand (copy i1)) ⨾ assign l (operand (copy j1)) ⨾
 +      assign r (address_of (element_of q (copy l1))) ⨾
@@ -422,9 +422,10 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      assign r2 (address_of (element_of z (copy n1))) ⨾
 +      Statement.store (deref (copy r3) (int u32)) (copy value1) ⨾
 +      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy u1)) ⨾ read) = do
++    _ ← elim field [ bare_words ↦ some tt | only_words ↦ some tt | _ ↦ none ]
 +    replacement ← word_source env src
 +    written ← constant_lane index
-+    _ ← only_if (word_base bare_words ptr ty q && word_base bare_words ptr ty z) tt
++    _ ← only_if (word_base field ptr ty q && word_base field ptr ty z) tt
 +    _ ← only_if (eqb a a1 && eqb b b1 && eqb value value1 && eqb u u1) tt
 +    _ ← only_if (eqb i i1 && eqb j j1 && eqb j j2 && eqb j j3 && eqb l l1 && eqb n n1) tt
 +    _ ← only_if (eqb r r1 && eqb r r2 && eqb r r3) tt
@@ -432,7 +433,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ts ← mixed_temps env (r ∷ temps)
 +    _ ← elim ts [ [ Ty.non_null, int u32, int u32, usize, usize, usize, Ty.raw_pointer,
 +                    usize, int u32, usize, unit, unit ] ↦ some tt | _ ↦ none ]
-+    (at, out, rest, scratch) ← word_load bare_words ptr ty read (reserve_words env temps)
++    (at, out, rest, scratch) ← word_load field ptr ty read (reserve_words env temps)
 +    _ ← elim rest [ skip ↦ only_if (eqb dest out && eqb r scratch) tt | _ ↦ none ]
 +    k ← constant_lane at
 +    some (cond (eqb k written) replacement (cond (eqb k 0) left right))
@@ -854,7 +855,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2430,18 @@
+@@ -1589,3 +2431,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -873,7 +874,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2453,41 @@
+@@ -1597,2 +2454,41 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -915,7 +916,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2615,14 @@
+@@ -1720,5 +2616,14 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

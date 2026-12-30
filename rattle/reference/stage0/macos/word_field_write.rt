@@ -1,0 +1,30 @@
+#[derive(Copy)]
+pub struct M { pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field00(x: u32, y: u32, z: u32) -> u32 {
+    let mut m = M { words: [x, y] };
+    m.words[0] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field01(x: u32, y: u32, z: u32) -> u32 {
+    let mut m = M { words: [x, y] };
+    m.words[0] = z;
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field10(x: u32, y: u32, z: u32) -> u32 {
+    let mut m = M { words: [x, y] };
+    m.words[1] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field11(x: u32, y: u32, z: u32) -> u32 {
+    let mut m = M { words: [x, y] };
+    m.words[1] = z;
+    m.words[1]
+}
