@@ -538,8 +538,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
 +  -- Storage encloses both arms. Only a single load followed by a copy to
 +  -- the common join and an exit past the fallback can consume this guard.
-+  abbrev word_branch : ℕ → Local → Ty → Local → Local → Location → Location → PrivateEnv → Body → Option Continuation
-+  word_branch r ptr ty i join left right env (block (block (
++  abbrev word_branch : WordLayout → ℕ → Local → Ty → Local → Local → Location → Location → PrivateEnv → Body → Option Continuation
++  word_branch field r ptr ty i join left right env (block (block (
 +      assign a (operand (copy src)) ⨾ assign b (operand (copy a1)) ⨾
 +      assign limit (operand (constant usize (suc (suc zero)))) ⨾ assign c (operand (copy b1)) ⨾
 +      assign pred (Rvalue.binary lt usize (copy lhs) (copy rhs)) ⨾
@@ -550,15 +550,15 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    let temps = [ a, b, limit, c, pred, miss ]
 +    ts ← mixed_temps env temps
 +    _ ← elim ts [ [ usize, usize, usize, usize, bool, int u32 ] ↦ some tt | _ ↦ none ]
-+    (index, dest, rest) ← word_load bare_words ptr ty hit (reserve_words env temps)
++    (index, dest, rest) ← word_load field ptr ty hit (reserve_words env temps)
 +    _ ← elim rest [ assign j (operand (copy d)) ⨾ exit (suc zero) ⨾ skip ↦ only_if (eqb j join && eqb d dest) tt
 +                  | _ ↦ none ]
 +    elim index [ copy checked ↦ only_if (eqb checked i) (word_cases r bits left right)
 +               | fixed ↦ do
-+                   k ← constant_lane fixed
++                   k ← elim field [ bare_words ↦ constant_lane fixed | _ ↦ none ]
 +                   let lane = cond (eqb k 0) left right
 +                   some (word_cases r bits lane lane) ]
-+  word_branch _ _ _ _ _ _ _ _ _ = none
++  word_branch _ _ _ _ _ _ _ _ _ _ = none
 +
 +  -- Match the complete export: only the true arm enters storage, and its
 +  -- exit skips the fallback. No branch facts are carried into ordinary reads.
@@ -594,7 +594,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      assign i (operand (copy (suc (suc zero)))) ⨾ Statement.with_storage ptr ty body ⨾
 +      assign out (operand (copy join)) ⨾ skip) ⨾ return (copy result) ⨾ skip) = do
 +    _ ← only_if (eqb out result) tt
-+    _ ← elim (word_field state.context ty) [ some bare_words ↦ some tt | _ ↦ none ]
++    field ← elim (word_field state.context ty) [ some bare_words ↦ some bare_words | some only_words ↦ some only_words | _ ↦ none ]
 +    r ← elim (state.locals 2) [ some (register (k_int u64) reg) ↦ some reg | _ ↦ none ]
 +    initial ← private_slot state (update (mixed_input state) 2 expired) ptr ty
 +    left ← field_location initial 0 (int u32)
@@ -603,8 +603,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ts ← mixed_temps initial temps
 +    _ ← elim ts [ [ int u32, int u32, usize, int u32, int u32 ] ↦ some tt | _ ↦ none ]
 +    let env = update (update (reserve_words initial temps) x (field_reg left)) y (field_reg right)
-+    (first, second, after, branch) ← guarded_init state.context bare_words none env ptr ty body
-+    word_branch r ptr ty i join first second after branch
++    (first, second, after, branch) ← guarded_init state.context field none env ptr ty body
++    word_branch field r ptr ty i join first second after branch
 +  guarded_words _ _ _ _ = none
 +
 +  -- Return the declared inner type id, not a local generic index.

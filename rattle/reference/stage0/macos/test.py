@@ -810,6 +810,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'pre_guard_words', 'pre_guard_words hits=384 misses=1344 mismatches=0'
     elif case == 'guarded_field':
         tag, expected = 'guarded_field', 'guarded_field hits=256 misses=896 mismatches=0'
+    elif case == 'pre_guard_field':
+        tag, expected = 'pre_guard_field', 'pre_guard_field hits=256 misses=896 mismatches=0'
     elif case == 'guarded_tagged_words':
         tag, expected = 'guarded_tagged_words', 'guarded_tagged_words hits=256 misses=896 mismatches=0'
     elif case == 'word_field':
@@ -1070,6 +1072,8 @@ def main(argv=None):
                           help='compare reads of a local u32 pair initialized before the guard with C')
     examples.add_argument('--check-guarded-field', dest='compare', action='store_const', const='guarded_field',
                           help='compare guarded usize reads of a local [u32; 2] field and their fallbacks with C')
+    examples.add_argument('--check-pre-guard-field', dest='compare', action='store_const', const='pre_guard_field',
+                          help='compare dynamic reads of a local [u32; 2] field initialized before the guard with C')
     examples.add_argument('--check-guarded-tagged-words', dest='compare', action='store_const', const='guarded_tagged_words',
                           help='compare guarded reads of a local [u32; 2] field beside a u8 tag in either order with C')
     examples.add_argument('--check-word-field', dest='compare', action='store_const', const='word_field',
@@ -1196,6 +1200,7 @@ def run_cases(args, antt, output, mir_template):
                          'guarded_words': 'GuardedWordsMir',
                          'pre_guard_words': 'PreGuardWordsMir',
                          'guarded_field': 'GuardedFieldMir',
+                         'pre_guard_field': 'PreGuardFieldMir',
                          'guarded_tagged_words': 'GuardedTaggedWordsMir',
                          'word_field': 'WordFieldMir', 'bound_words': 'BoundWordsMir',
                          'tagged_words': 'TaggedWordsMir', 'bound_tagged_words': 'BoundTaggedWordsMir',

@@ -2764,7 +2764,7 @@ the three exports over the same 64 pairs and nine indices as `guarded_words`,
 including 2^32, 2^32 + 1 and `SIZE_MAX`. Expect
 `pre_guard_words hits=384 misses=1344 mismatches=0`.
 
-For a guarded read of a local struct's only field, use a fresh output directory:
+For a local struct constructed inside the true arm, use a fresh output directory:
 
 ```sh
 /usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-guarded-field "$ANTT" "$OUT"
@@ -2781,6 +2781,26 @@ reuses the standalone pair's full-width comparisons.
 constructors, sources, slots, projections, types, guards and writes. The arm64
 C host checks the same 64 pairs and nine indices as `guarded_words`, including
 2^32 and `SIZE_MAX`. Expect `guarded_field hits=256 misses=896 mismatches=0`.
+
+For a local struct constructed **before** the guard, use a fresh directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-pre-guard-field "$ANTT" "$OUT"
+```
+
+`pre_guard_field.rt` exports `(u32, u32, usize) -> u32` functions with
+`let m = M { words: [x, y] }; if i < 2 { m.words[i] } else { 7 }` and a
+reversed pair with fallback 4294967294. The slot encloses both arms. The
+patch checks the single `[u32; 2]` field and its initialization, then requires
+both addresses to project field 0 of that slot using the same checked `usize`.
+Both arms must feed the same result. Full-width comparisons select lanes 0
+and 1 and preserve the fallback for every other index. Fixed indices, tagged
+structs, separately bound fields and writes are outside this path.
+
+`PreGuardFieldMir.antt.in` checks valid reads and rejects mismatched layouts,
+initializers, guards, slots, fields, indices and joins. The arm64 C host tests
+64 input pairs and nine indices including 0, 1, 2, 2^32, 2^32 + 1 and
+`SIZE_MAX`. Expect `pre_guard_field hits=256 misses=896 mismatches=0`.
 
 For a guarded read with a `u8` tag before or after the pair, run:
 

@@ -1,0 +1,16 @@
+#[derive(Copy)]
+pub struct M {
+    pub words: [u32; 2],
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_field(x: u32, y: u32, i: usize) -> u32 {
+    let m = M { words: [x, y] };
+    if i < 2 { m.words[i] } else { 7 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pre_guard_field_reverse(x: u32, y: u32, i: usize) -> u32 {
+    let m = M { words: [y, x] };
+    if i < 2 { m.words[i] } else { 4294967294 }
+}
