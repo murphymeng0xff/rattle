@@ -2794,8 +2794,25 @@ and flags 0, 1, 2 and 255. Expect
 
 The tagged MIR probes check both layouts, including the literal's range and
 copy chain, the slot and all four field projections, scratch reuse, the guard
-and the single write's exit. Parameter tags, wider tags and reads of the tag
-after the join are outside this rule.
+and the single write's exit.
+
+To return the untouched tag instead of a word, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-conditional-tag "$ANTT" "$OUT"
+```
+
+`conditional_tag.rt` exports twelve `(u32, u32, u32, u8) -> u8` functions.
+Each builds a local struct with a `[u32; 2]` and a literal `u8` in either
+field order. Only `flag == 1` writes `z` to constant index 0 or 1. After
+checking the write and both paths to the unit join, the backend can return
+the original literal for a direct load of the sibling tag from that same
+struct. Parameter tags and wider tags are outside this rule.
+
+The MIR probes reject mismatched roots, types, fields, copies, temporaries,
+guards, joins, indices and returns. The arm64 C host updates independent
+structs for tags 0, 7 and 255, flags 0, 1, 2 and 255 and 512 input triples.
+Expect `conditional_tag triples=512 calls=24576 mismatches=0`.
 
 For an unconditional update and read through a local struct's only field, use a fresh
 output directory:
