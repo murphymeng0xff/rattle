@@ -422,7 +422,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      assign r2 (address_of (element_of z (copy n1))) ⨾
 +      Statement.store (deref (copy r3) (int u32)) (copy value1) ⨾
 +      assign u (operand (constant unit zero)) ⨾ assign v (operand (copy u1)) ⨾ read) = do
-+    _ ← elim field [ bare_words ↦ some tt | only_words ↦ some tt | _ ↦ none ]
++    -- Pin both write addresses and the subsequent load to the layout checked by word_field.
 +    replacement ← word_source env src
 +    written ← constant_lane index
 +    _ ← only_if (word_base field ptr ty q && word_base field ptr ty z) tt

@@ -1,0 +1,34 @@
+#include <stdint.h>
+#include <stdio.h>
+
+struct WordsFirst { uint32_t words[2]; uint8_t tag; };
+struct TagFirst { uint8_t tag; uint32_t words[2]; };
+typedef uint32_t update(uint32_t, uint32_t, uint32_t);
+extern update words00, words01, words10, words11, tag00, tag01, tag10, tag11;
+
+int main(void) {
+    update *const words[2][2] = {{words00, words01}, {words10, words11}};
+    update *const tag[2][2] = {{tag00, tag01}, {tag10, tag11}};
+    const uint32_t values[] = {0, 1, 0xff, 0x12345678, 0x7fffffff, 0x80000000, 0xdeadbeef, UINT32_MAX};
+    const unsigned count = sizeof values / sizeof values[0];
+    unsigned triples = 0, calls = 0, mismatches = 0;
+    for (unsigned i = 0; i < count; ++i)
+        for (unsigned j = 0; j < count; ++j)
+            for (unsigned k = 0; k < count; ++k) {
+                const uint32_t x = values[i], y = values[j], z = values[k];
+                ++triples;
+                for (unsigned w = 0; w < 2; ++w) {
+                    struct WordsFirst a = {{x, y}, 7};
+                    struct TagFirst b = {255, {y, x}};
+                    a.words[w] = z;
+                    b.words[w] = z;
+                    for (unsigned r = 0; r < 2; ++r) {
+                        mismatches += words[w][r](x, y, z) != a.words[r];
+                        mismatches += tag[w][r](x, y, z) != b.words[r];
+                        calls += 2;
+                    }
+                }
+            }
+    printf("tagged_words_write triples=%u calls=%u mismatches=%u\n", triples, calls, mismatches);
+    return mismatches != 0;
+}

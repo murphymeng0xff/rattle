@@ -2751,11 +2751,29 @@ and returns `m.words[r]`. For constant `(w, r)` values 00, 01, 10 and 11,
 the results are `z`, `y`, `x` and `z`. The arm64 host updates an independent
 C struct for each triple. Expect `word_field_write triples=512 calls=2048 mismatches=0`.
 
-The single-write rule accepts only a standalone pair or a single-variant
-struct with just one `[u32; 2]` field. `WordFieldWriteMir.antt.in` varies each
+For the single-field struct, `WordFieldWriteMir.antt.in` varies each
 write and read projection separately: both addresses on each side must use
 the same typed root, variant and field. It also checks scratch reuse and
 rejects wrong types, dynamic or out-of-range indices and a second write.
+
+To check the same update with a `u8` sibling in either declaration order,
+use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-tagged-words-write "$ANTT" "$OUT"
+```
+
+`tagged_words_write.rt` starts with `[x, y]` for words first and `[y, x]`
+for tag first. For each layout, `tagged_words_write.c` updates an independent
+C struct and checks all four write/read combinations on arm64. Expect
+`tagged_words_write triples=512 calls=4096 mismatches=0`.
+
+The single-write rule reuses the direct-read layouts: a standalone pair or
+a local single-variant struct containing just `[u32; 2]` and optionally one
+`u8` literal. `TaggedWordsWriteMir.antt.in` tests both field orders. All four
+address projections must name the same slot and array field, and the final
+read must reuse the non-null scratch pointer. The probes reject wrong types,
+out-of-range tags, nonconstant or out-of-bounds indices and repeated writes.
 
 For a dynamic `usize` read of a standalone pair, use a fresh output directory:
 
@@ -2910,7 +2928,7 @@ the array copies and both constructor operands in declaration order. Both
 addresses must project the declared array field of the same local slot.
 `TaggedWordsMir.antt.in` checks both indices and rejects malformed declarations,
 swapped operands, broken copies, temporary reuse, inconsistent projections,
-writes and invalid indices. Only the selected `u32` leaves the slot.
+direct element stores and invalid indices. Only the selected `u32` leaves the slot.
 
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 
