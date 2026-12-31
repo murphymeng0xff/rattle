@@ -2759,7 +2759,26 @@ the checked scratch pointer. Even for different indices, malformed copies,
 types, temporary reuse, extra stores and dynamic or out-of-range indices
 must be rejected before forwarding the original lane.
 
-For the same update and read through a local struct's only field, use a fresh
+For a conditional update through a local struct's only field, use a fresh
+output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-word-field-conditional "$ANTT" "$OUT"
+```
+
+`word_field_conditional.rt` builds `M { words: [x, y] }`, executes
+`if flag == 1 { m.words[w] = z; }` and returns `m.words[r]` after the join.
+The arm64 C host updates its own struct for all four constant index pairs,
+512 input triples and flags 0, 1, 2 and 255. Expect
+`word_field_conditional triples=512 calls=8192 mismatches=0`.
+
+The matcher uses the declared layout for initialization, the single write
+and the final read. Only a standalone `[u32; 2]` or a struct containing just
+that array qualifies. `WordsConditionalMir.antt.in` runs the same branch and
+copy checks for both layouts. For the struct it also rejects a missing field,
+wrong root type, variant or field at each of the four address calculations.
+
+For an unconditional update and read through a local struct's only field, use a fresh
 output directory:
 
 ```sh

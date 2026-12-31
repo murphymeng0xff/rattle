@@ -1,0 +1,30 @@
+#[derive(Copy)]
+pub struct M { pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_conditional00(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = M { words: [x, y] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_conditional01(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = M { words: [x, y] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_conditional10(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = M { words: [x, y] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_conditional11(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = M { words: [x, y] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[1]
+}
