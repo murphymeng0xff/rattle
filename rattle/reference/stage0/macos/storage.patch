@@ -631,7 +631,6 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      Statement.with_storage ptr ty body ⨾ assign out (operand (copy dest)) ⨾ skip) ⨾ return (copy result) ⨾ skip) = do
 +    _ ← only_if (eqb out result) tt
 +    layout ← word_field state.context ty
-+    _ ← elim layout [ bare_words ↦ some tt | only_words ↦ some tt | _ ↦ none ]
 +    initial ← private_slot state (mixed_input state) ptr ty
 +    left ← field_location initial 0 (int u32)
 +    right ← field_location initial 1 (int u32)
@@ -641,7 +640,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ts ← mixed_temps initial temps
 +    _ ← elim ts [ [ int u32, int u32, int u32, int u8, int u32 ] ↦ some tt | _ ↦ none ]
 +    let env = update (update (reserve_words initial temps) x (field_reg left)) y (field_reg right)
-+    (first, second, after, branch) ← guarded_init state.context layout none env ptr ty body
++    (reserved, tag, init) ← word_prefix layout env body
++    (first, second, after, branch) ← guarded_init state.context layout tag reserved ptr ty init
 +    (written, k) ← conditional_store layout ptr ty flag z dest after branch
 +    let old = return_to (cond (eqb k 0) first second)
 +    some (cond (eqb k written) (lower_keys (k_int u8) r [ 1 ] (return_to replacement) old) old)

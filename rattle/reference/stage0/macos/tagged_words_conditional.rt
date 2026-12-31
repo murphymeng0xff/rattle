@@ -1,0 +1,61 @@
+#[derive(Copy)]
+pub struct WordsFirst { pub words: [u32; 2], pub tag: u8 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words00(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: 7 };
+    if flag == 1 { m.words[0] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words01(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: 7 };
+    if flag == 1 { m.words[0] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words10(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: 7 };
+    if flag == 1 { m.words[1] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words11(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: 7 };
+    if flag == 1 { m.words[1] = z; }
+    m.words[1]
+}
+
+#[derive(Copy)]
+pub struct TagFirst { pub tag: u8, pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag00(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = TagFirst { tag: 255, words: [y, x] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag01(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = TagFirst { tag: 255, words: [y, x] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag10(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = TagFirst { tag: 255, words: [y, x] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag11(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut m = TagFirst { tag: 255, words: [y, x] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[1]
+}

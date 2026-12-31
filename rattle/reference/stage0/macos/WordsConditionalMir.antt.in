@@ -3,7 +3,8 @@ from RattleApple.MachO use linked
 from RattleLanguage.Syntax use
     Body, Operand, Place, Rvalue, Statement, Ty, address_of, assign, block, bool, constant,
     construct, copy, deref, element_of, eq, exit, field_of, generic, int, load, lt, non_null,
-    operand, raw_pointer, return, skip, store, u8, u32, unit, unreachable, usize, with_storage, ◌⨾◌
+    operand, raw_pointer, return, skip, store, u8, u32, u64, unit, unreachable, usize, with_storage, ◌⨾◌
+from std.List use ◌++◌
 from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
 from RattleReference.Prelude use Text
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -77,18 +78,80 @@ initialize y tail = cond wrapped
      assign 45 (operand (copy 44)) ⨾ assign 10 (construct root_ty 0 [ copy 45 ]) ⨾ tail)
     (assign 10 (construct root_ty 0 [ copy 5, copy y ]) ⨾ tail)
 
-abbrev sample : ℕ → ℕ → ℕ → Body → Body
-sample y ptr dest tail = block (
+abbrev build : (Body → Body) → ℕ → ℕ → Body → Body
+build init ptr dest tail = block (
     assign 5 (operand (copy 0)) ⨾ assign 6 (operand (copy 1)) ⨾
     assign 7 (operand (copy 2)) ⨾ assign 8 (operand (copy 3)) ⨾
-    with_storage 9 root_ty (initialize y (
+    with_storage 9 root_ty (init (
       assign 11 (operand (copy 10)) ⨾
       block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy ptr) root_ty) (copy 12) ⨾
         exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail)) ⨾
     assign 4 (operand (copy dest)) ⨾ skip) ⨾ return (copy 4) ⨾ skip
 
-abbrev checks : Bool
-checks =
+abbrev sample : ℕ → ℕ → ℕ → Body → Body
+sample y = build (initialize y)
+
+-- Reuse the first export's generic table, reversing both fields together.
+-- Locals 46..48 hold the tag literal and its copies.
+abbrev tagged : Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
+tagged reverse byte literal via final ptr tail = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
+        entry ∷ _ ↦
+          let fields = cond reverse [ byte, generic 2 ] [ generic 2, byte ] in
+          let wrapper = of_type tid (record decl { variants = [ fields ] }) in
+          let array : Body → Body = λ b. assign 43 (construct (generic 3) 0 [ copy 5, copy 6 ]) ⨾
+                assign 44 (operand (copy 43)) ⨾ b in
+          let tag : Body → Body = λ b. assign 46 (operand literal) ⨾ assign 47 (operand (copy via)) ⨾ b in
+          let init : Body → Body = λ b.
+                let pair = assign 45 (operand (copy 44)) in
+                let sibling = assign 48 (operand (copy final)) in
+                let args = cond reverse [ copy 48, copy 45 ] [ copy 45, copy 48 ] in
+                let end = assign 10 (construct root_ty 0 args) ⨾ b in
+                cond reverse (tag (array (sibling ⨾ pair ⨾ end))) (array (tag (pair ⨾ sibling ⨾ end))) in
+          let probe = record f { variables = locals non_null bool (int u32) unit ++ [ byte, byte, byte ];
+                                 body = build init ptr 39 tail } in
+          elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+      | _ ↦ false ]
+  | _ ↦ false ]
+
+abbrev tagged_checks : Bool → ℕ → ℕ → Bool
+tagged_checks reverse words sibling =
+  let byte = int u8 in
+  let literal = constant byte 255 in
+  let run = tagged reverse byte in
+  let ok = run literal 46 47 9 in
+  let root = deref (copy 9) root_ty in
+  let p = field_of root 0 words in
+  let z = constant usize 0 in
+  let o = constant usize 1 in
+  let done : ℕ → Body = λ d. assign 30 (operand (constant unit 0)) ⨾
+        assign 31 (operand (copy 30)) ⨾ exit d ⨾ skip in
+  let put : Operand → Place → Place → Body → Body = λ i a b. write i a b 7 19 21 (deref (copy 23) (int u32)) in
+  let get : Operand → Place → Place → Body = λ i a b. read i a b 34 35 23 in
+  let hit = put z p p (done 1) in
+  let load_body = get o p p in
+  let test = Rvalue.binary eq byte (copy 16) (copy 15) in
+  let guard = Statement.cond (copy 17) skip (exit 0 ⨾ skip) in
+  let body : Body → Body → Body = λ h r. branch (constant byte 1) test guard h 31 31 r in
+  let valid = body hit load_body in
+  let stored : Body → Bool = λ h. ok (body h load_body) in
+  let loaded : Body → Bool = λ r. ok (body hit r) in
+  let rejects : Place → Bool = λ q.
+    not (stored (put z q p (done 1))) && not (stored (put z p q (done 1))) &&
+    not (loaded (get o q p)) && not (loaded (get o p q)) in
+  ok valid && loaded (get z p p) && stored (put o p p (done 1)) && ok (body (put o p p (done 1)) (get z p p)) &&
+  not (run (constant byte 256) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
+  not (tagged reverse (int u64) (constant (int u64) 7) 46 47 9 valid) &&
+  not (run literal 8 47 9 valid) && not (run literal 46 46 9 valid) && not (run literal 46 47 40 valid) &&
+  rejects (field_of root 0 sibling) && rejects (field_of root 1 words) && rejects root &&
+  rejects (field_of (deref (copy 40) root_ty) 0 words) &&
+  not (stored (put (constant usize 2) p p (done 1))) && not (loaded (get (copy 0) p p)) &&
+  not (stored (put z p p hit)) && not (stored (put z p p (done 0))) &&
+  not (ok (branch (constant byte 2) test guard hit 31 31 load_body)) &&
+  not (loaded (read o p p 25 35 23)) && not (loaded (read o p p 34 35 41))
+
+abbrev plain_checks : Bool
+plain_checks =
   let w = int u32 in
   let ok = accepts non_null bool w unit in
   let z = constant usize 0 in
@@ -136,6 +199,11 @@ checks =
   not (stored (write z p p 7 19 21 (deref (copy 41) w) (done 1))) &&
   not (loaded (read o p p 25 35 23)) &&
   not (loaded (read o p p 34 34 23)) && not (loaded (read o p p 34 35 41))
+
+abbrev checks : Bool
+checks = elim mir.1 [ of_type _ decl ∷ _ ↦ elim decl.variants [
+    [ [ _, _ ] ] ↦ tagged_checks false 0 1 && tagged_checks true 1 0
+  | _ ↦ plain_checks ] | _ ↦ plain_checks ]
 
 value : Option (String × String)
 value = cond checks (render_exports linked mac mir) none

@@ -2773,10 +2773,29 @@ The arm64 C host updates its own struct for all four constant index pairs,
 `word_field_conditional triples=512 calls=8192 mismatches=0`.
 
 The matcher uses the declared layout for initialization, the single write
-and the final read. Only a standalone `[u32; 2]` or a struct containing just
-that array qualifies. `WordsConditionalMir.antt.in` runs the same branch and
-copy checks for both layouts. For the struct it also rejects a missing field,
+and the final read. `WordsConditionalMir.antt.in` runs the same branch and
+copy checks for standalone and single-field pairs. For the struct it also rejects a missing field,
 wrong root type, variant or field at each of the four address calculations.
+
+For a conditional update beside a `u8` literal in either field order, use a
+fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-tagged-words-conditional "$ANTT" "$OUT"
+```
+
+`tagged_words_conditional.rt` exports `(u32, u32, u32, u8) -> u32` functions.
+Words first starts with `[x, y]` and tag 7; tag first uses 255 and `[y, x]`.
+Only `flag == 1` replaces one constant lane with `z`. The read after the join
+returns the original lane unless that lane was replaced. The arm64 C host
+updates independent structs for all four write/read pairs, 512 input triples
+and flags 0, 1, 2 and 255. Expect
+`tagged_words_conditional triples=512 calls=16384 mismatches=0`.
+
+The tagged MIR probes check both layouts, including the literal's range and
+copy chain, the slot and all four field projections, scratch reuse, the guard
+and the single write's exit. Parameter tags, wider tags and reads of the tag
+after the join are outside this rule.
 
 For an unconditional update and read through a local struct's only field, use a fresh
 output directory:
