@@ -806,6 +806,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'words', 'words pairs=64 calls=256 mismatches=0'
     elif case == 'words_write':
         tag, expected = 'words_write', 'words_write triples=512 calls=2048 mismatches=0'
+    elif case == 'words_conditional':
+        tag, expected = 'words_conditional', 'words_conditional triples=512 calls=8192 mismatches=0'
     elif case == 'word_field_write':
         tag, expected = 'word_field_write', 'word_field_write triples=512 calls=2048 mismatches=0'
     elif case == 'tagged_words_write':
@@ -1078,6 +1080,8 @@ def main(argv=None):
                           help='compare one constant-index update and read of a local u32 pair field against C')
     examples.add_argument('--check-tagged-words-write', dest='compare', action='store_const', const='tagged_words_write',
                           help='compare one u32 pair update and read in both tag layouts against C')
+    examples.add_argument('--check-words-conditional', dest='compare', action='store_const', const='words_conditional',
+                          help='compare constant reads after a conditional local [u32; 2] update with C')
     examples.add_argument('--check-words-write', dest='compare', action='store_const', const='words_write',
                           help='compare both lanes after one constant-index u32 pair update with C')
     examples.add_argument('--check-guarded-words', dest='compare', action='store_const', const='guarded_words',
@@ -1214,6 +1218,7 @@ def run_cases(args, antt, output, mir_template):
         storage_probe = {'mixed_write': 'MixedWriteMir', 'mixed_conditional': 'MixedConditionalMir',
                          'mixed_two': 'MixedTwoMir', 'words': 'WordsMir',
                          'words_write': 'WordsWriteMir',
+                         'words_conditional': 'WordsConditionalMir',
                          'word_field_write': 'WordFieldWriteMir',
                          'tagged_words_write': 'TaggedWordsWriteMir',
                          'guarded_words': 'GuardedWordsMir',

@@ -2739,6 +2739,26 @@ wrong slots, projection pointers, types, broken copies, reused temporaries,
 dynamic or out-of-range indices and repeated updates. This path requires one
 private `[u32; 2]` slot and a final scalar load.
 
+For a conditional update of that standalone pair, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-words-conditional "$ANTT" "$OUT"
+```
+
+`words_conditional.rt` exports four `(u32, u32, u32, u8) -> u32` functions.
+Each starts with `[x, y]`, executes `if flag == 1 { a[w] = z; }` and returns
+`a[r]` after the join. Only equal constant indices and a flag of exactly 1
+select `z`. The arm64 C host updates its own array for all four index pairs,
+512 input triples and flags 0, 1, 2 and 255. Expect
+`words_conditional triples=512 calls=8192 mismatches=0`.
+
+`WordsConditionalMir.antt.in` checks the complete scalar export, including
+the miss exiting the inner block, the hit exiting both blocks and the unit
+join. Both projections for each access must use the same private slot and
+the checked scratch pointer. Even for different indices, malformed copies,
+types, temporary reuse, extra stores and dynamic or out-of-range indices
+must be rejected before forwarding the original lane.
+
 For the same update and read through a local struct's only field, use a fresh
 output directory:
 

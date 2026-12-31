@@ -1,0 +1,113 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Rvalue, Statement, Ty, address_of, assign, block, bool, constant,
+    construct, copy, deref, element_of, eq, exit, field_of, generic, int, load, lt, non_null,
+    operand, raw_pointer, return, skip, store, u8, u32, unit, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Retain the scalar signature and array declaration. Locals 40 and 41
+-- are spare pointers and 42 is an uninitialized word.
+abbrev accepts : Ty → Ty → Ty → Ty → Body → Bool
+accepts scratch pred value_ty join body = elim mir.1 [
+    of_code id f ∷ rest ↦
+      let a = generic 5 in
+      let w = int u32 in
+      let b = int u8 in
+      let probe = record f { variables = [ w, w, w, w, b, non_null, a, a, a,
+            b, b, b, b, pred, w, w, usize, usize, usize, scratch, raw_pointer, usize, value_ty,
+            usize, unit, unit, unit, join, unit, unit, usize, usize, usize, raw_pointer, usize,
+            w, non_null, non_null, w ]; body = body } in
+      elim (render_exports linked mac (mir.0, of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
+  | _ ↦ false ]
+
+abbrev slot : Place
+slot = deref (copy 9) (generic 5)
+
+abbrev read : Operand → Place → Place → ℕ → ℕ → ℕ → Body
+read index p q i via r =
+    assign i (operand index) ⨾ assign 35 (operand (copy i)) ⨾ assign 36 (operand (copy 35)) ⨾
+    assign r (address_of (element_of p (copy 36))) ⨾
+    assign 37 (address_of (deref (copy r) (int u32))) ⨾ assign 38 (operand (copy via)) ⨾
+    assign r (address_of (element_of q (copy 38))) ⨾ assign 39 (load (deref (copy r) (int u32))) ⨾ skip
+
+abbrev write : Operand → Place → Place → ℕ → ℕ → ℕ → Place → Body → Body
+write index p q src via j target tail =
+    assign 18 (operand (copy src)) ⨾ assign 19 (operand (copy 18)) ⨾
+    assign 20 (operand index) ⨾ assign 21 (operand (copy 20)) ⨾ assign 22 (operand (copy 21)) ⨾
+    assign 23 (address_of (element_of p (copy 22))) ⨾
+    assign 24 (address_of (deref (copy 23) (int u32))) ⨾ assign 25 (operand (copy 21)) ⨾
+    assign 26 (operand (copy via)) ⨾ assign 27 (operand (copy j)) ⨾
+    assign 23 (address_of (element_of q (copy 27))) ⨾ store target (copy 26) ⨾
+    assign 28 (operand (constant unit 0)) ⨾ assign 29 (operand (copy 28)) ⨾ tail
+
+abbrev branch : Operand → Rvalue → Statement → Body → ℕ → ℕ → Body → Body
+branch one test guard hit join via load_body = block (block (
+    assign 13 (operand (copy 8)) ⨾ assign 14 (operand (copy 13)) ⨾
+    assign 15 (operand one) ⨾ assign 16 (operand (copy 14)) ⨾ assign 17 test ⨾ guard ⨾ hit) ⨾
+    assign 32 (operand (constant unit 0)) ⨾ assign join (operand (copy 32)) ⨾ skip) ⨾
+    assign 33 (operand (copy via)) ⨾ load_body
+
+abbrev sample : ℕ → ℕ → ℕ → Body → Body
+sample y ptr dest tail = block (
+    assign 5 (operand (copy 0)) ⨾ assign 6 (operand (copy 1)) ⨾
+    assign 7 (operand (copy 2)) ⨾ assign 8 (operand (copy 3)) ⨾
+    with_storage 9 (generic 5) (
+      assign 10 (construct (generic 5) 0 [ copy 5, copy y ]) ⨾ assign 11 (operand (copy 10)) ⨾
+      block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy ptr) (generic 5)) (copy 12) ⨾
+        exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail) ⨾
+    assign 4 (operand (copy dest)) ⨾ skip) ⨾ return (copy 4) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let w = int u32 in
+  let ok = accepts non_null bool w unit in
+  let z = constant usize 0 in
+  let o = constant usize 1 in
+  let p = slot in
+  let q = deref (copy 40) (generic 5) in
+  let target = deref (copy 23) w in
+  let done : ℕ → Body = λ depth. assign 30 (operand (constant unit 0)) ⨾
+        assign 31 (operand (copy 30)) ⨾ exit depth ⨾ skip in
+  let put : Operand → Body → Body = λ i. write i p p 7 19 21 target in
+  let get : Operand → Body = λ i. read i p p 34 35 23 in
+  let hit = put z (done 1) in
+  let one = constant (int u8) 1 in
+  let test = Rvalue.binary eq (int u8) (copy 16) (copy 15) in
+  let guard = Statement.cond (copy 17) skip (exit 0 ⨾ skip) in
+  let body = branch one test guard in
+  let valid = body hit 31 31 (get o) in
+  let full = sample 6 9 39 in
+  let check : Body → Bool = λ b. ok (full b) in
+  let stored : Body → Bool = λ h. check (body h 31 31 (get o)) in
+  let loaded : Body → Bool = λ r. check (body hit 31 31 r) in
+  let guarded : Operand → Rvalue → Statement → Bool = λ n t g. check (branch n t g hit 31 31 (get o)) in
+  check valid && loaded (get z) && stored (put o (done 1)) && check (body (put o (done 1)) 31 31 (get z)) &&
+  not (accepts raw_pointer bool w unit (full valid)) && not (accepts non_null (int u8) w unit (full valid)) &&
+  not (accepts non_null bool (int u8) unit (full valid)) && not (accepts non_null bool w w (full valid)) &&
+  not (ok (sample 42 9 39 valid)) && not (ok (sample 6 40 39 valid)) && not (ok (sample 6 9 26 valid)) &&
+  not (guarded (constant (int u8) 2) test guard) &&
+  not (guarded one (Rvalue.binary lt (int u8) (copy 16) (copy 15)) guard) &&
+  not (guarded one (Rvalue.binary eq (int u8) (copy 14) (copy 15)) guard) &&
+  not (guarded one test (Statement.cond (copy 17) skip (exit 1 ⨾ skip))) &&
+  not (guarded one test (Statement.cond (copy 17) (exit 0 ⨾ skip) skip)) &&
+  not (stored (put z (done 0))) && not (stored (put z hit)) &&
+  not (check (body hit 33 31 (get o))) && not (check (body hit 31 32 (get o))) &&
+  not (stored (put (copy 0) (done 1))) && not (stored (put (constant usize 2) (done 1))) &&
+  not (stored (put (constant w 0) (done 1))) && not (loaded (get (constant usize 2))) &&
+  not (loaded (get (copy 1))) && not (loaded (get (constant w 1))) &&
+  not (stored (write z q p 7 19 21 target (done 1))) && not (stored (write z p q 7 19 21 target (done 1))) &&
+  not (stored (write z p p 5 19 21 target (done 1))) && not (stored (write z p p 7 18 21 target (done 1))) &&
+  not (stored (write z p p 7 19 20 target (done 1))) &&
+  not (stored (write z p p 7 19 21 (deref (copy 41) w) (done 1))) &&
+  not (loaded (read o q p 34 35 23)) && not (loaded (read o p q 34 35 23)) &&
+  not (loaded (read o p (field_of p 0 0) 34 35 23)) && not (loaded (read o p p 25 35 23)) &&
+  not (loaded (read o p p 34 34 23)) && not (loaded (read o p p 34 35 41))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

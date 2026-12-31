@@ -1,0 +1,27 @@
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional00(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    if flag == 1 { a[0] = z; }
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional01(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    if flag == 1 { a[0] = z; }
+    a[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional10(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    if flag == 1 { a[1] = z; }
+    a[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn conditional11(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let mut a: [u32; 2] = [x, y];
+    if flag == 1 { a[1] = z; }
+    a[1]
+}
