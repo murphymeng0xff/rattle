@@ -45,7 +45,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1596,957 @@
+@@ -1560,3 +1596,960 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -637,17 +637,19 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +  conditional_store _ _ _ _ _ _ _ = none
 +
 +  -- A direct load of the untouched sibling needs no runtime comparison.
-+  abbrev conditional_tag : WordLayout → Local → Ty → Local → PrivateEnv → Body → Option ℕ → Option Continuation
-+  conditional_tag layout ptr ty dest env (assign out (Rvalue.load (field_of (deref (copy p) t) zero i)) ⨾ skip) (some n) = do
++  abbrev conditional_tag : Ty → WordLayout → Local → Ty → Local → PrivateEnv → Body → Option ℕ → Option Continuation
++  conditional_tag width layout ptr ty dest env (assign out (Rvalue.load (field_of (deref (copy p) t) zero i)) ⨾ skip) (some n) = do
 +    _ ← only_if (eqb ptr p && same_private_ty ty t && eqb dest out) tt
-+    _ ← only_if (elim layout [ words_then_tag (int u8) ↦ eqb i 1 | tag_then_words (int u8) ↦ eqb i 0 | _ ↦ false ]) tt
-+    _ ← elim (mixed_temps env [ out ]) [ some [ int u8 ] ↦ some tt | _ ↦ none ]
++    field ← elim layout [ words_then_tag w ↦ only_if (eqb i 1) w
++                        | tag_then_words w ↦ only_if (eqb i 0) w | _ ↦ none ]
++    _ ← only_if (same_word_ty width field) tt
++    _ ← elim (mixed_temps env [ out ]) [ some [ v ] ↦ only_if (same_word_ty width v) tt | _ ↦ none ]
 +    some (λ st. do
-+      (value, after) ← locate st (constant (int u8) n)
++      (value, after) ← locate st (constant width n)
 +      return_to value after)
-+  conditional_tag _ _ _ _ _ _ _ = none
++  conditional_tag _ _ _ _ _ _ _ _ = none
 +
-+  -- Wide tags are limited to complete exports returning a constant lane.
++  -- Straight-line wide accesses still require a constant lane read.
 +  abbrev wide_tag : WordLayout → Bool
 +  wide_tag (words_then_tag (int u64)) = true
 +  wide_tag (tag_then_words (int u64)) = true
@@ -732,7 +734,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      | false ↦ do
 +          (written, scratch, joined, read) ← conditional_store layout ptr ty flag z after branch
 +          elim [ result_ty, out_ty ] [
-+              [ int u8, int u8 ] ↦ conditional_tag layout ptr ty dest joined read bits
++              [ int u8, int u8 ] ↦ conditional_tag (int u8) layout ptr ty dest joined read bits
++            | [ int u64, int u64 ] ↦ conditional_tag (int u64) layout ptr ty dest joined read bits
 +            | [ int u32, int u32 ] ↦ do
 +                (at, loaded, rest, via) ← word_load layout ptr ty read joined
 +                _ ← elim rest [ skip ↦ only_if (eqb dest loaded && eqb scratch via) tt | _ ↦ none ]
@@ -1003,7 +1006,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2579,18 @@
+@@ -1589,3 +2582,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -1022,7 +1025,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2602,41 @@
+@@ -1597,2 +2605,41 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -1064,7 +1067,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2764,14 @@
+@@ -1720,5 +2767,14 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

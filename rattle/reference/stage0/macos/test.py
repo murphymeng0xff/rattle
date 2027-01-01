@@ -426,9 +426,9 @@ value = {lowering}
         config = json.loads(project.read_text())
         config['mounts']['ReplayModel'] = str(Path(__file__).resolve().with_name('replay_model'))
         project.write_text(json.dumps(config))
-    if template in ('WordsConditionalMir', 'WideTaggedWordsConditionalMir'):
+    if template in ('WordsConditionalMir', 'WideTaggedWordsConditionalMir', 'WideConditionalTagMir'):
         proof = Path(__file__).with_name('WordsConditionalMir.antt.in').read_text()
-        proof = proof.replace('@WIDE@', 'true' if template == 'WideTaggedWordsConditionalMir' else 'false')
+        proof = proof.replace('@WIDE@', 'true' if template.startswith('Wide') else 'false')
     elif template in ('TaggedWordsWriteMir', 'WideTaggedWordsWriteMir'):
         proof = Path(__file__).with_name('TaggedWordsWriteMir.antt.in').read_text()
         proof = proof.replace('@WIDE@', 'true' if template == 'WideTaggedWordsWriteMir' else 'false')
@@ -472,6 +472,24 @@ PICKS = {
     'pick16': SIXTEEN,
     'pick32': THIRTY_TWO,
 }
+
+
+def wide_conditional_tag_source():
+    source = []
+    for name, fields, init in (
+            ('WordsFirst', 'pub words: [u32; 2], pub tag: u64', 'words: [x, y], tag: {}'),
+            ('TagFirst', 'pub tag: u64, pub words: [u32; 2]', 'tag: {}, words: [x, y]')):
+        source.append(f'#[derive(Copy)]\npub struct {name} {{ {fields} }}\n')
+        for index in range(2):
+            for case, tag in enumerate((0, 7, 256, 1 << 32, (1 << 64) - 1)):
+                source.append(f'''#[unsafe(no_mangle)]
+pub extern "C" fn {name.lower()}{index}{case}(x: u32, y: u32, z: u32, flag: u8) -> u64 {{
+    let mut m = {name} {{ {init.format(tag)} }};
+    if flag == 1 {{ m.words[{index}] = z; }}
+    m.tag
+}}
+''')
+    return '\n'.join(source)
 
 
 def pick_source():
@@ -832,6 +850,8 @@ def check_integer(directory, case, generated):
         tag, expected = case, f'{case} triples=512 calls=16384 mismatches=0'
     elif case == 'conditional_tag':
         tag, expected = case, 'conditional_tag triples=512 calls=24576 mismatches=0'
+    elif case == 'wide_conditional_tag':
+        tag, expected = case, 'wide_conditional_tag triples=512 calls=40960 mismatches=0'
     elif case == 'word_field_write':
         tag, expected = 'word_field_write', 'word_field_write triples=512 calls=2048 mismatches=0'
     elif case == 'tagged_words_write':
@@ -1121,6 +1141,8 @@ def main(argv=None):
     examples.add_argument('--check-wide-tagged-words-conditional', dest='compare', action='store_const',
                           const='wide_tagged_words_conditional',
                           help='compare conditional u32 pair updates beside a literal u64 tag with C')
+    examples.add_argument('--check-wide-conditional-tag', dest='compare', action='store_const',
+                          const='wide_conditional_tag', help='compare u64 tag reads after conditional lane writes with C')
     examples.add_argument('--check-conditional-tag', dest='compare', action='store_const', const='conditional_tag',
                           help='compare untouched u8 tags after a conditional u32 pair update with C')
     examples.add_argument('--check-words-write', dest='compare', action='store_const', const='words_write',
@@ -1244,6 +1266,8 @@ def run_cases(args, antt, output, mir_template):
     if args.check_integers_batch:
         program = '\n'.join(Path(__file__).with_name(name + '.rt').read_text() for name in INTEGER_CHECKS)
         cases = [('batch', program, None)]
+    elif args.compare == 'wide_conditional_tag':
+        cases = [(args.compare, wide_conditional_tag_source(), None)]
     elif args.compare:
         cases = [(args.compare, Path(__file__).with_name(args.compare + '.rt').read_text(), None)]
     if args.check_education_index:
@@ -1266,6 +1290,7 @@ def run_cases(args, antt, output, mir_template):
                          'tagged_words_conditional': 'WordsConditionalMir',
                          'wide_tagged_words_conditional': 'WideTaggedWordsConditionalMir',
                          'conditional_tag': 'WordsConditionalMir',
+                         'wide_conditional_tag': 'WideConditionalTagMir',
                          'word_field_write': 'WordFieldWriteMir',
                          'tagged_words_write': 'TaggedWordsWriteMir',
                          'wide_tagged_words_write': 'WideTaggedWordsWriteMir',

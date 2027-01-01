@@ -3047,9 +3047,24 @@ field orders, all four write/read index pairs and flags 0, 1, 2 and 255 on arm64
 Expect `wide_tagged_words_conditional triples=512 calls=16384 mismatches=0`.
 The runner checks the lowered `u64` literals 2^32 and 2^64 − 1 and the `u8`
 guard in each layout. `WordsConditionalMir.antt.in` checks both tag widths,
-including malformed copies, projections, branches, joins and returns. Parameter
-tags, tag returns, field bindings and runtime indices remain unsupported for
-the wide layout.
+including malformed copies, projections, branches, joins and returns.
+
+To read the untouched `u64` tag after the same conditional write, use a fresh
+output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-wide-conditional-tag "$ANTT" "$OUT"
+```
+
+The runner generates twenty exports in `wide_conditional_tag/main.rt`, crossing
+both field orders and write indices with tags 0, 7, 256, 2^32 and 2^64 − 1.
+`wide_conditional_tag.c` compares all 64 result bits for flags 0, 1, 2 and 255.
+Expect `wide_conditional_tag triples=512 calls=40960 mismatches=0`.
+After validating the store and join, the backend requires a direct load of the
+other field from the same local, with matching tag, temporary and return types.
+Both paths preserve the literal, so the return needs no runtime comparison.
+Parameter tags, field bindings and runtime indices remain unsupported for the
+wide layout.
 
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 

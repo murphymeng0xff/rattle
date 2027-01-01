@@ -127,8 +127,10 @@ tagged = tagged_probe (int u32) 39 4
 abbrev tag_checks : Bool → ℕ → ℕ → Bool
 tag_checks reverse words sibling =
   let byte = int u8 in
-  let literal = constant byte 7 in
-  let run = tagged_probe byte 49 4 reverse byte in
+  let width = cond wide (int u64) byte in
+  let other = cond wide byte (int u64) in
+  let literal = constant width (cond wide 4294967296 7) in
+  let run = tagged_probe width 49 4 reverse width in
   let ok = run literal 46 47 9 in
   let root = deref (copy 9) root_ty in
   let p = field_of root 0 words in
@@ -145,8 +147,10 @@ tag_checks reverse words sibling =
   let stored : Body → Bool = λ h. ok (body h 31 31 (get q)) in
   let loaded : Place → Bool = λ place. ok (body hit 31 31 (get place)) in
   ok valid && stored (put (constant usize 1) p p done) &&
-  not (run (constant byte 256) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
-  not (tagged_probe byte 49 4 reverse (int u64) (constant (int u64) 7) 46 47 9 valid) &&
+  run (constant width (cond wide 18446744073709551615 255)) 46 47 9 valid &&
+  not (run (constant width (cond wide 18446744073709551616 256)) 46 47 9 valid) &&
+  not (run (constant other 7) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
+  not (tagged_probe width 49 4 reverse other (constant other 7) 46 47 9 valid) &&
   not (run literal 8 47 9 valid) && not (run literal 46 46 9 valid) && not (run literal 46 47 40 valid) &&
   not (stored (put z q p done)) && not (stored (put z p q done)) && not (stored (put z p p hit)) &&
   not (stored (put (constant usize 2) p p done)) && not (stored (put (copy 0) p p done)) &&
@@ -155,11 +159,12 @@ tag_checks reverse words sibling =
   not (loaded (field_of (deref (copy 40) root_ty) 0 sibling)) &&
   not (loaded (field_of (deref (copy 9) (generic 3)) 0 sibling)) &&
   not (ok (body hit 31 31 (assign 49 (load q) ⨾ get q))) &&
-  not (tagged_probe byte 46 4 reverse byte literal 46 47 9 (body hit 31 31 (assign 46 (load q) ⨾ skip))) &&
-  not (tagged reverse byte literal 46 47 9 (body hit 31 31 (assign 39 (load q) ⨾ skip))) &&
-  not (tagged_probe (int u32) 49 4 reverse byte literal 46 47 9 valid) &&
-  not (tagged_probe byte 47 4 reverse byte literal 46 47 9 valid) &&
-  not (tagged_probe byte 49 8 reverse byte literal 46 47 9 valid)
+  not (tagged_probe width 46 4 reverse width literal 46 47 9 (body hit 31 31 (assign 46 (load q) ⨾ skip))) &&
+  not (tagged_probe width 39 4 reverse width literal 46 47 9 (body hit 31 31 (assign 39 (load q) ⨾ skip))) &&
+  not (tagged reverse width literal 46 47 9 (body hit 31 31 (assign 39 (load q) ⨾ skip))) &&
+  not (tagged_probe (int u32) 49 4 reverse width literal 46 47 9 valid) &&
+  not (tagged_probe width 47 4 reverse width literal 46 47 9 valid) &&
+  not (tagged_probe width 49 8 reverse width literal 46 47 9 valid)
 
 abbrev tagged_checks : Bool → ℕ → ℕ → Bool
 tagged_checks reverse words sibling =
@@ -191,7 +196,7 @@ tagged_checks reverse words sibling =
   not (run (constant width (cond wide 18446744073709551616 256)) 46 47 9 valid) &&
   not (run (constant (cond wide byte (int u64)) 7) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
   not (tagged reverse (int u32) (constant (int u32) 7) 46 47 9 valid) &&
-  not (tagged_probe (int u64) 49 4 reverse width literal 46 47 9
+  not (tagged_probe (cond wide byte (int u64)) 49 4 reverse width literal 46 47 9
     (body hit (assign 49 (load (field_of root 0 sibling)) ⨾ skip))) &&
   not (tagged_probe (int u32) 39 7 reverse width literal 46 47 9 valid) &&
   not (tagged_probe (int u32) 26 4 reverse width literal 46 47 9 valid) &&
@@ -261,6 +266,7 @@ abbrev checks : Bool
 checks = elim mir.1 [ of_type _ decl ∷ of_code _ f ∷ _ ↦ elim decl.variants [
     [ [ _, _ ] ] ↦ elim f.result [
         int u8 ↦ tag_checks false 0 1 && tag_checks true 1 0
+      | int u64 ↦ tag_checks false 0 1 && tag_checks true 1 0
       | _ ↦ tagged_checks false 0 1 && tagged_checks true 1 0 ]
   | _ ↦ plain_checks ] | _ ↦ plain_checks ]
 
