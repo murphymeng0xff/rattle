@@ -116,6 +116,93 @@ elapsed time) and `.exit` files. Keep this directory local: logs contain paths.
 AnTT runs one job at a time with 4 GiB limits and 180 seconds per evaluation.
 The driver stops if the lid state is closed or unknown.
 
+### Independent pinned Apple multicall rebuild
+
+This separate example uses upstream [PR #3](https://github.com/anthropics/rattle/pull/3)
+at source commit `53d89015f567d8f652be34c47e122b1d49bf63b3`, whose PR head
+was checked on 2027-01-01. The documentation fork baseline is
+`e5f3013c8b4fc8b47d6dcd88887a9fa4e3cbfffa`. This source pin is independent
+of the older `BASE`/`APPLE` snapshots used by `test.py` above.
+
+**Prepare sources before the offline phase.** Obtain the required source files
+from that exact upstream commit, retaining directory layout, raw symlink targets
+and project descriptors. Git object acquisition, any lazy blob fetching, source
+extraction and sample extraction belong to preparation, not to an offline
+rebuild. Do not assume an ordinary fork clone contains this PR commit. The
+conservative input set used for the recorded rebuilds comprised `.antt` files,
+`antt-project.json` descriptors, symbolic links, and
+`rattle/bootstrap/apple/{build.sh,core.rt}`, plus the generated sample below.
+All link targets must resolve within the prepared source layout. Do not copy
+old executables, build directories, intermediate artifacts or build caches.
+
+`multicall.rt` is a **generated example**, not an original upstream path:
+extract only the body of the `cat > "$work/multicall.rt" <<'PROGRAM'`
+heredoc in the pinned
+[`check.sh`](https://github.com/anthropics/rattle/blob/53d89015f567d8f652be34c47e122b1d49bf63b3/rattle/bootstrap/apple/check.sh).
+Do not run `check.sh` to obtain it: that script runs a much larger suite,
+including simulator cases. Place the extracted body at the prepared root as
+`multicall.rt`.
+
+The retained input audit covered all 1,201 selected entries in each successful
+build: 1,200 non-generated entries had content blobs matching the pinned
+upstream paths. Of these, 1,199 also matched Git modes; `build.sh` alone had
+mode `100644` in the retained copies versus upstream `100755`, with identical
+content blob `8454582a580cb2d9610932d4197400e931920207`. Invoking it through
+`/bin/bash` avoids requiring that execute bit. All 210 symlinks matched both
+their raw target bytes and mode `120000`. The remaining entry, `multicall.rt`,
+was checked against the pinned heredoc. This covers the selected input set,
+not the entire repository or a proven minimal dependency closure.
+
+**Offline rebuild prerequisites:** native arm64 macOS, existing Apple command
+line tools (`xcrun`, the macOS SDK and clang), an existing compatible native
+arm64 AnTT executable, the prepared inputs, and a new empty scratch directory
+outside every Git checkout. Set `ANTT` explicitly to that executable's absolute
+path and `PREPARED_INPUTS` to the prepared input root. Check the executable
+with `/usr/bin/file "$ANTT"`; it must be a native arm64 Mach-O executable.
+The AnTT binary is external to the 1,201-entry input audit: its build-source
+provenance was not verified.
+
+For each attempt, enter a separate new empty scratch directory, then copy only
+the prepared inputs with symlinks preserved. The following commands assume
+`ANTT` and `PREPARED_INPUTS` have already been set; they perform no download.
+The network-denial policy applies to both compilation and execution:
+
+```sh
+: "${ANTT:?Set ANTT to the absolute path of the existing arm64 AnTT executable}"
+: "${PREPARED_INPUTS:?Set PREPARED_INPUTS to the pinned prepared source root}"
+cp -a "$PREPARED_INPUTS/." .
+export ANTT
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export HOME="$PWD" TMPDIR="$PWD" CLANG_MODULE_CACHE_PATH="$PWD/cache"
+export RAYON_NUM_THREADS=1 GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1
+/usr/bin/file "$ANTT"
+ANTT="$ANTT" /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  /bin/bash rattle/bootstrap/apple/build.sh macos multicall.rt macos-multicall
+build_status=$?
+test "$build_status" -eq 0 || exit "$build_status"
+/usr/bin/file macos-multicall
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  ./macos-multicall > stdout.bin
+run_status=$?
+/usr/bin/od -An -v -tx1 stdout.bin
+test "$run_status" -eq 0 || exit "$run_status"
+printf 'ABCD\n' | /usr/bin/cmp - stdout.bin
+```
+
+The pinned `build.sh` invokes AnTT with `--no-cache`, renders and links the
+program, and checks the resulting Mach-O bytes against the lowered MIR before
+returning success. Two recorded successful rebuilds started from separate empty
+directories populated only with these inputs, with network access denied by
+the system sandbox and writes confined to each build directory (plus
+`/dev/null`). A numeric loopback connection probe under the same network-denial
+policy failed with `EPERM`; no service was started. Both builds exited **0**;
+both outputs were **Mach-O 64-bit executable arm64**; both executions exited
+**0** and produced exactly **`41 42 43 44 0a`** (`ABCD` plus newline).
+An interrupted second attempt was retained separately and is not counted as a
+successful rebuild. These are behavioral rebuild results, not a claim of
+bit-identical executable files. The `ABC`/exit-66 example elsewhere in this
+document is a different sample.
+
 ### Start the synthetic grade demo
 
 From the checkout root on arm64 macOS, set `ANTT` to an existing local AnTT
