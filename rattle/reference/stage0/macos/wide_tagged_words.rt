@@ -75,3 +75,27 @@ pub extern "C" fn tag_extra(x: u32, y: u32, z: u32, flag: u8) -> u32 {
     let m = TagFirst { tag: 4294967296, words: [y, x] };
     m.words[1]
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_unused0(x: u32, y: u32, unused: u64) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 4294967296 };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_unused1(x: u32, y: u32, unused: u64) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 4294967296 };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_unused0(x: u32, y: u32, unused: u64) -> u32 {
+    let m = TagFirst { tag: 4294967296, words: [y, x] };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_unused1(x: u32, y: u32, unused: u64) -> u32 {
+    let m = TagFirst { tag: 4294967296, words: [y, x] };
+    m.words[1]
+}

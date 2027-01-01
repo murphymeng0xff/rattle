@@ -413,10 +413,10 @@ value = {lowering}
     if template in ('WideTaggedWordsMir', 'WideTaggedWordsWriteMir', 'WideTaggedWordsConditionalMir'):
         # Lane results cannot expose narrowing or substitution of the unused tag.
         literals = re.findall(r'constant \(int (u\d+)\) (\d+)', lowered.replace('RattleLanguage.Syntax.', ''))
-        tags = ([0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32] if template == 'WideTaggedWordsMir'
-                else [1 << 32, (1 << 64) - 1] * 2)
+        tags = ([0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32] * 2 + [1 << 32] * 4
+                if template == 'WideTaggedWordsMir' else [1 << 32, (1 << 64) - 1] * 4)
         expected = []
-        for n in tags * 2:
+        for n in tags:
             expected.append(('u64', str(n)))
             if template == 'WideTaggedWordsConditionalMir':
                 expected.append(('u8', '1'))
@@ -877,7 +877,7 @@ def check_integer(directory, case, generated):
     elif case == 'tagged_words':
         tag, expected = 'tagged_words', 'tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'wide_tagged_words':
-        tag, expected = case, 'wide_tagged_words pairs=64 calls=768 mismatches=0'
+        tag, expected = case, 'wide_tagged_words pairs=64 calls=2304 mismatches=0'
     elif case == 'bound_tagged_words':
         tag, expected = 'bound_tagged_words', 'bound_tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'mixed':
