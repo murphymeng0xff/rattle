@@ -45,7 +45,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1596,933 @@
+@@ -1560,3 +1596,957 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -647,8 +647,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +      return_to value after)
 +  conditional_tag _ _ _ _ _ _ _ = none
 +
-+  -- Admit wide tags only for a complete read-only export. In particular,
-+  -- the body after initialization must be exactly one constant lane load.
++  -- Wide tags are limited to complete exports returning a constant lane.
 +  abbrev wide_tag : WordLayout → Bool
 +  wide_tag (words_then_tag (int u64)) = true
 +  wide_tag (tag_then_words (int u64)) = true
@@ -660,14 +659,23 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    k ← constant_lane index
 +    some (return_to (cond (eqb k 0) first second))
 +
-+  abbrev wide_read : State → PrivateEnv → Local → Ty → Local → Body → Option Continuation
-+  wide_read state env ptr ty dest body = do
++  abbrev wide_access : State → PrivateEnv → Local → Ty → Local → Option Local → Body → Option Continuation
++  wide_access state env ptr ty dest source body = do
 +    layout ← word_layout true state.context ty
 +    _ ← only_if (wide_tag layout) tt
 +    initial ← private_slot state env ptr ty
 +    (reserved, tag, init) ← word_prefix layout initial body
-+    (first, second, after, read, _) ← guarded_init state.context layout tag reserved ptr ty init
-+    read_lane layout ptr ty dest after first second read
++    (first, second, after, tail, _) ← guarded_init state.context layout tag reserved ptr ty init
++    elim source [
++        none ↦ read_lane layout ptr ty dest after first second tail
++      | some z ↦ do
++          (src, written, scratch, next, read) ← word_store layout ptr ty after tail
++          _ ← only_if (eqb src z) tt
++          replacement ← field_location after z (int u32)
++          (at, out, rest, via) ← word_load layout ptr ty read next
++          _ ← elim rest [ skip ↦ only_if (eqb dest out && eqb scratch via) tt | _ ↦ none ]
++          k ← constant_lane at
++          some (return_to (cond (eqb k written) replacement (cond (eqb k 0) first second))) ]
 +
 +  -- Match complete scalar exports. No branch facts escape into ordinary reads.
 +  abbrev guarded_words : State → List Ty → Ty → Body → Option Continuation
@@ -681,10 +689,26 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ts ← mixed_temps initial [ x, y, out ]
 +    _ ← elim ts [ [ int u32, int u32, int u32 ] ↦ some tt | _ ↦ none ]
 +    let env = update (update (update initial out expired) x (field_reg left)) y (field_reg right)
-+    wide_read state env ptr ty dest body
++    wide_access state env ptr ty dest none body
 +  guarded_words state [ int u32, int u32 ] (int u32) (
 +      Statement.with_storage ptr ty body ⨾ return (copy dest) ⨾ skip) =
-+    wide_read state (mixed_input state) ptr ty dest body
++    wide_access state (mixed_input state) ptr ty dest none body
++  guarded_words state [ int u32, int u32, int u32 ] (int u32) (block (
++      assign x (operand (copy zero)) ⨾ assign y (operand (copy (suc zero))) ⨾
++      assign z (operand (copy (suc (suc zero)))) ⨾ Statement.with_storage ptr ty body ⨾
++      assign out (operand (copy dest)) ⨾ skip) ⨾ return (copy result) ⨾ skip) = do
++    _ ← only_if (eqb out result) tt
++    let initial = mixed_input state
++    left ← field_location initial 0 (int u32)
++    right ← field_location initial 1 (int u32)
++    replacement ← field_location initial 2 (int u32)
++    ts ← mixed_temps initial [ x, y, z, out ]
++    _ ← elim ts [ [ int u32, int u32, int u32, int u32 ] ↦ some tt | _ ↦ none ]
++    let env = update (update (update initial out expired) x (field_reg left)) y (field_reg right)
++    wide_access state (update env z (field_reg replacement)) ptr ty dest (some z) body
++  guarded_words state [ int u32, int u32, int u32 ] (int u32) (
++      Statement.with_storage ptr ty body ⨾ return (copy dest) ⨾ skip) =
++    wide_access state (mixed_input state) ptr ty dest (some 2) body
 +  guarded_words state [ int u32, int u32, int u32, int u8 ] result_ty (block (
 +      assign x (operand (copy zero)) ⨾ assign y (operand (copy (suc zero))) ⨾
 +      assign z (operand (copy (suc (suc zero)))) ⨾ assign flag (operand (copy (suc (suc (suc zero))))) ⨾
@@ -979,7 +1003,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2555,18 @@
+@@ -1589,3 +2579,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -998,7 +1022,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2578,41 @@
+@@ -1597,2 +2602,41 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -1040,7 +1064,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2740,14 @@
+@@ -1720,5 +2764,14 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

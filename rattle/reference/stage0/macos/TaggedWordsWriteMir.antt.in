@@ -3,7 +3,7 @@ from RattleApple.MachO use linked
 from RattleLanguage.Syntax use
     Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
     element_of, exit, field_of, generic, int, load, non_null, operand, raw_pointer,
-    return, skip, store, u8, u32, unit, unreachable, usize, with_storage, ◌⨾◌
+    return, skip, store, u8, u32, u64, unit, unreachable, usize, with_storage, ◌⨾◌
 from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
 from RattleReference.Prelude use Text
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -13,42 +13,47 @@ mir = @MIR@
 
 -- Reuse words00's generic tables. The array is generic 2 in the declaration
 -- and generic 3 in the function. Reverse the declaration and initializer together.
-abbrev accepts : Bool → ℕ → Ty → Ty → Body → Bool
-accepts reverse tag scratch value_ty tail = elim mir.1 [
+abbrev wide : Bool
+wide = @WIDE@
+
+abbrev width : Ty
+width = cond wide (int u64) (int u8)
+
+abbrev accepts : Bool → Operand → Ty → Ty → Ty → ℕ → Body → Bool
+accepts reverse tag scratch value_ty result dest tail = elim mir.1 [
     of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
         entry ∷ _ ↦
           let a = generic 3 in
           let t = generic 6 in
-          let byte = int u8 in
-          let fields = cond reverse [ byte, generic 2 ] [ generic 2, byte ] in
+          let fields = cond reverse [ width, generic 2 ] [ generic 2, width ] in
           let wrapper = of_type tid (record decl { variants = [ fields ] }) in
           let array_init : Body → Body = λ b.
               assign 4 (construct a 0 [ copy 0, copy 1 ]) ⨾ assign 5 (operand (copy 4)) ⨾ b in
           let tag_init : Body → Body = λ b.
-              assign 6 (operand (constant byte tag)) ⨾ assign 7 (operand (copy 6)) ⨾ b in
+              assign 6 (operand tag) ⨾ assign 7 (operand (copy 6)) ⨾ b in
           let init = assign 8 (operand (copy (cond reverse 7 5))) ⨾
               assign 9 (operand (copy (cond reverse 5 7))) ⨾
               assign 10 (construct t 0 [ copy 8, copy 9 ]) ⨾ assign 11 (operand (copy 10)) ⨾
               block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy 3) t) (copy 12) ⨾
                 exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail in
-          let probe = record f { variables = [ non_null, a, a, byte, byte, cond reverse byte a,
-                cond reverse a byte, t, t, t, int u32, int u32, usize, usize, usize, scratch,
+          let probe = record f { result = result; variables = [ non_null, a, a, width, width, cond reverse width a,
+                cond reverse a width, t, t, t, int u32, int u32, usize, usize, usize, scratch,
                 raw_pointer, usize, value_ty, usize, unit, unit, usize, usize, usize, raw_pointer,
-                usize, int u32, non_null ];
+                usize, int u32, non_null, width ];
                 body = with_storage 3 t (cond reverse (tag_init (array_init init)) (array_init (tag_init init))) ⨾
-                  return (copy 30) ⨾ skip } in
+                  return (copy dest) ⨾ skip } in
           elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [
               none ↦ false | _ ↦ true ]
       | _ ↦ false ]
   | _ ↦ false ]
 
-abbrev write : Operand → Place → Place → ℕ → Body → Body
-write index p q r tail =
+abbrev write_from : ℕ → Operand → Place → Place → ℕ → Body → Body
+write_from src index p q r tail =
     assign 13 (operand (copy 2)) ⨾ assign 14 (operand (copy 13)) ⨾
     assign 15 (operand index) ⨾ assign 16 (operand (copy 15)) ⨾ assign 17 (operand (copy 16)) ⨾
     assign 18 (address_of (element_of p (copy 17))) ⨾
     assign 19 (address_of (deref (copy 18) (int u32))) ⨾ assign 20 (operand (copy 16)) ⨾
-    assign 21 (operand (copy 14)) ⨾ assign 22 (operand (copy 16)) ⨾
+    assign 21 (operand (copy src)) ⨾ assign 22 (operand (copy 16)) ⨾
     assign 18 (address_of (element_of q (copy 22))) ⨾ store (deref (copy r) (int u32)) (copy 21) ⨾
     assign 23 (operand (constant unit 0)) ⨾ assign 24 (operand (copy 23)) ⨾ tail
 
@@ -61,11 +66,15 @@ read index p q r =
 
 abbrev checks : Bool → ℕ → ℕ → Bool
 checks reverse words tag =
-  let ok = accepts reverse 255 non_null (int u32) in
+  let u = int u32 in
+  let literal = constant width (cond wide 18446744073709551615 255) in
+  let test : Operand → Body → Bool = λ t. accepts reverse t non_null u u 30 in
+  let ok = test literal in
   let z = constant usize 0 in
   let o = constant usize 1 in
   let root = deref (copy 3) (generic 6) in
   let p = field_of root 0 words in
+  let write = write_from 14 in
   let put : Operand → Body → Body = λ i. write i p p 18 in
   let first = read z p p 18 in
   let second = read o p p 18 in
@@ -80,8 +89,14 @@ checks reverse words tag =
   rejects_base (field_of (deref (copy 31) (generic 6)) 0 words) &&
   rejects_base (field_of (deref (copy 3) (generic 3)) 0 words) &&
   rejects_index (constant usize 2) && rejects_index (copy 0) && rejects_index (constant (int u32) 0) &&
-  not (accepts reverse 256 non_null (int u32) valid) &&
-  not (accepts reverse 255 raw_pointer (int u32) valid) && not (accepts reverse 255 non_null (int u8) valid) &&
+  not (test (constant width (cond wide 18446744073709551616 256)) valid) &&
+  not (test (constant (cond wide (int u8) (int u64)) 7) valid) && not (test (copy 0) valid) &&
+  not (accepts reverse literal raw_pointer u u 30 valid) && not (accepts reverse literal non_null (int u8) u 30 valid) &&
+  not (ok (write_from 13 z p p 18 first)) &&
+  cond wide (not (accepts reverse literal non_null u u 0 valid) &&
+             not (accepts reverse literal non_null u width 30 valid) &&
+             not (accepts reverse literal non_null u width 32
+               (put z (assign 32 (load (field_of root 0 tag)) ⨾ skip)))) true &&
   not (ok (write z p p 31 first)) && not (ok (put z (read o p p 31))) && not (ok (put o valid))
 
 value : Option (String × String)

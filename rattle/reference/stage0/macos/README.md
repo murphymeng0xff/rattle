@@ -3018,9 +3018,23 @@ Expect `wide_tagged_words pairs=64 calls=768 mismatches=0`. The returned lane ca
 reveal a truncated tag, so the runner also checks the lowered `u64` literals
 0, 7, 256, 2^32 and 2^64 − 1 in both orders. `WideTaggedWordsMir.antt.in`
 rejects overflow, width mismatches, broken copies, temporary reuse, wrong roots,
-invalid indices and incorrect returns. The wide-tag path accepts only a literal
-tag and a direct `u32` read from the initialized slot, with no element update,
-tag return, field binding or runtime index.
+invalid indices and incorrect returns.
+
+For a single straight-line write before the read, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-wide-tagged-words-write "$ANTT" "$OUT"
+```
+
+`wide_tagged_words_write.rt` takes three `u32` arguments: two initial lanes and
+the replacement. `wide_tagged_words_write.c` checks both field orders and all
+four write/read index pairs on arm64. Expect
+`wide_tagged_words_write triples=512 calls=4096 mismatches=0`. The runner checks
+the lowered literals 2^32 and 2^64 − 1 in both orders. `TaggedWordsWriteMir.antt.in`
+exercises both tag widths, including overflow, broken copies, wrong projections,
+scratch reuse and invalid indices. With a literal `u64` tag, only a constant-index
+`u32` lane can be returned. Conditional writes, tag returns, field bindings and
+runtime indices remain unsupported for this layout.
 
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 

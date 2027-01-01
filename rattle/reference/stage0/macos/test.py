@@ -410,17 +410,22 @@ def mir_probe(apple, nf, lowering, template):
 value = {lowering}
 ''')
     require(lowered.startswith('accepted '), 'lowering failed; see Lower.out')
-    if template == 'WideTaggedWordsMir':
+    if template in ('WideTaggedWordsMir', 'WideTaggedWordsWriteMir'):
         # Lane results cannot expose narrowing or substitution of the unused tag.
         literals = re.findall(r'constant \(int (u\d+)\) (\d+)', lowered.replace('RattleLanguage.Syntax.', ''))
-        tags = [0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32]
+        tags = ([1 << 32, (1 << 64) - 1] * 2 if template == 'WideTaggedWordsWriteMir'
+                else [0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32])
         require(literals == [('u64', str(n)) for n in tags * 2], 'unexpected tag literals; see Lower.out')
     if template == 'ReplayMir':
         project = apple / 'antt-project.json'
         config = json.loads(project.read_text())
         config['mounts']['ReplayModel'] = str(Path(__file__).resolve().with_name('replay_model'))
         project.write_text(json.dumps(config))
-    proof = Path(__file__).with_name(template + '.antt.in').read_text()
+    if template in ('TaggedWordsWriteMir', 'WideTaggedWordsWriteMir'):
+        proof = Path(__file__).with_name('TaggedWordsWriteMir.antt.in').read_text()
+        proof = proof.replace('@WIDE@', 'true' if template == 'WideTaggedWordsWriteMir' else 'false')
+    else:
+        proof = Path(__file__).with_name(template + '.antt.in').read_text()
     return probe(apple, nf, proof.replace('@MIR@', lowered.removeprefix('accepted ')))
 
 
@@ -823,6 +828,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'word_field_write', 'word_field_write triples=512 calls=2048 mismatches=0'
     elif case == 'tagged_words_write':
         tag, expected = 'tagged_words_write', 'tagged_words_write triples=512 calls=4096 mismatches=0'
+    elif case == 'wide_tagged_words_write':
+        tag, expected = case, 'wide_tagged_words_write triples=512 calls=4096 mismatches=0'
     elif case == 'guarded_words':
         tag, expected = 'guarded_words', 'guarded_words hits=256 misses=896 mismatches=0'
     elif case == 'pre_guard_words':
@@ -1091,6 +1098,8 @@ def main(argv=None):
                           help='compare constant reads of local u32 pairs with C')
     examples.add_argument('--check-word-field-write', dest='compare', action='store_const', const='word_field_write',
                           help='compare one constant-index update and read of a local u32 pair field against C')
+    examples.add_argument('--check-wide-tagged-words-write', dest='compare', action='store_const',
+                          const='wide_tagged_words_write', help='compare constant u32 lane updates beside a literal u64 tag with C')
     examples.add_argument('--check-tagged-words-write', dest='compare', action='store_const', const='tagged_words_write',
                           help='compare one u32 pair update and read in both tag layouts against C')
     examples.add_argument('--check-words-conditional', dest='compare', action='store_const', const='words_conditional',
@@ -1247,6 +1256,7 @@ def run_cases(args, antt, output, mir_template):
                          'conditional_tag': 'WordsConditionalMir',
                          'word_field_write': 'WordFieldWriteMir',
                          'tagged_words_write': 'TaggedWordsWriteMir',
+                         'wide_tagged_words_write': 'WideTaggedWordsWriteMir',
                          'guarded_words': 'GuardedWordsMir',
                          'pre_guard_words': 'PreGuardWordsMir',
                          'guarded_field': 'GuardedFieldMir',
