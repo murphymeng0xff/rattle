@@ -5,10 +5,16 @@ struct WordsFirst { uint32_t words[2]; uint64_t tag; };
 struct TagFirst { uint64_t tag; uint32_t words[2]; };
 typedef uint32_t update(uint32_t, uint32_t, uint32_t, uint8_t);
 extern update words00, words01, words10, words11, tag00, tag01, tag10, tag11;
+typedef uint32_t update_arg(uint32_t, uint32_t, uint32_t, uint8_t, uint64_t);
+extern update_arg words00_arg, words01_arg, words10_arg, words11_arg;
+extern update_arg tag00_arg, tag01_arg, tag10_arg, tag11_arg;
 
 int main(void) {
     update *const words[2][2] = {{words00, words01}, {words10, words11}};
     update *const tag[2][2] = {{tag00, tag01}, {tag10, tag11}};
+    update_arg *const words_arg[2][2] = {{words00_arg, words01_arg}, {words10_arg, words11_arg}};
+    update_arg *const tag_arg[2][2] = {{tag00_arg, tag01_arg}, {tag10_arg, tag11_arg}};
+    const uint64_t runtime[] = {0, 1, 256, UINT64_C(1) << 32, UINT64_C(1) << 63, UINT64_MAX};
     const uint32_t values[] = {0, 1, 0xff, 0x12345678, 0x7fffffff, 0x80000000, 0xdeadbeef, UINT32_MAX};
     const uint8_t flags[] = {0, 1, 2, 255};
     const uint64_t tags[] = {UINT64_C(4294967296), UINT64_MAX};
@@ -31,6 +37,17 @@ int main(void) {
                             mismatches += words[w][r](x, y, z, flags[f]) != a.words[r];
                             mismatches += tag[w][r](x, y, z, flags[f]) != b.words[r];
                             calls += 2;
+                            for (unsigned n = 0; n < sizeof runtime / sizeof runtime[0]; ++n) {
+                                struct WordsFirst c = {{x, y}, runtime[n]};
+                                struct TagFirst d = {runtime[n], {y, x}};
+                                if (flags[f] == 1) {
+                                    c.words[w] = z;
+                                    d.words[w] = z;
+                                }
+                                mismatches += words_arg[w][r](x, y, z, flags[f], c.tag) != c.words[r];
+                                mismatches += tag_arg[w][r](x, y, z, flags[f], d.tag) != d.words[r];
+                                calls += 2;
+                            }
                         }
             }
     printf("wide_tagged_words_conditional triples=%u calls=%u mismatches=%u\n", triples, calls, mismatches);

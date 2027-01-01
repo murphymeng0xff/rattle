@@ -3054,10 +3054,14 @@ For a single conditional write, use a fresh output directory:
 `wide_tagged_words_conditional.rt` writes one lane only when `flag == 1`, then
 reads a lane after the join. `wide_tagged_words_conditional.c` checks both local
 field orders, all four write/read index pairs and flags 0, 1, 2 and 255 on arm64.
-Expect `wide_tagged_words_conditional triples=512 calls=16384 mismatches=0`.
-The runner checks the lowered `u64` literals 2^32 and 2^64 − 1 and the `u8`
-guard in each layout. `WordsConditionalMir.antt.in` checks both tag widths,
-including malformed copies, projections, branches, joins and returns.
+The eight `_arg` exports take `(u32, u32, u32, u8, u64) -> u32`. The last
+argument supplies the tag, tested with 0, 1, 256, 2^32, 2^63 and 2^64 − 1.
+Expect `wide_tagged_words_conditional triples=512 calls=114688 mismatches=0`.
+The runner checks the lowered `u64` literals 2^32 and 2^64 − 1 on the original
+exports and the `u8` guard on all sixteen. Since the lane result cannot expose
+tag substitution, `WordsConditionalMir.antt.in` also checks that only the
+checked copy of argument 4 can supply the runtime tag. It rejects malformed
+copies, projections, branches, joins and returns in both layouts.
 
 To read the untouched `u64` tag after the same conditional write, use a fresh
 output directory:
@@ -3073,8 +3077,8 @@ Expect `wide_conditional_tag triples=512 calls=40960 mismatches=0`.
 After validating the store and join, the backend requires a direct load of the
 other field from the same local, with matching tag, temporary and return types.
 Both paths preserve the literal, so the return needs no runtime comparison.
-Parameter tags, field bindings and runtime indices remain unsupported for the
-wide layout.
+Returning a parameter tag remains unsupported, as do field bindings and
+runtime indices for the wide layout.
 
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 

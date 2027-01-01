@@ -85,23 +85,27 @@ initialize y tail = cond wrapped
      assign 45 (operand (copy 44)) ⨾ assign 10 (construct root_ty 0 [ copy 45 ]) ⨾ tail)
     (assign 10 (construct root_ty 0 [ copy 5, copy y ]) ⨾ tail)
 
-abbrev build : ℕ → (Body → Body) → ℕ → ℕ → Body → Body
-build result init ptr dest tail = block (
+abbrev build : Option ℕ → ℕ → (Body → Body) → ℕ → ℕ → Body → Body
+build source result init ptr dest tail =
+  let slot_body = with_storage 9 root_ty (init (
+        assign 11 (operand (copy 10)) ⨾
+        block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy ptr) root_ty) (copy 12) ⨾
+          exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail)) in
+  block (
     assign 5 (operand (copy 0)) ⨾ assign 6 (operand (copy 1)) ⨾
     assign 7 (operand (copy 2)) ⨾ assign 8 (operand (copy 3)) ⨾
-    with_storage 9 root_ty (init (
-      assign 11 (operand (copy 10)) ⨾
-      block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy ptr) root_ty) (copy 12) ⨾
-        exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail)) ⨾
-    assign 4 (operand (copy dest)) ⨾ skip) ⨾ return (copy result) ⨾ skip
+    elim source [ none ↦ slot_body ⨾ assign 4 (operand (copy dest)) ⨾ skip
+      | std.Option.some src ↦ assign 50 (operand (copy src)) ⨾ slot_body ⨾ assign 49 (operand (copy dest)) ⨾ skip ]) ⨾
+    return (copy result) ⨾ skip
 
 abbrev sample : ℕ → ℕ → ℕ → Body → Body
-sample y = build 4 (initialize y)
+sample y = build none 4 (initialize y)
 
 -- Reuse the first export's generic table, reversing both fields together.
--- Locals 46..48 hold the tag literal and its copies; 49 is a fresh result.
-abbrev tagged_probe : Ty → ℕ → ℕ → Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
-tagged_probe result dest ret reverse byte literal via final ptr tail = elim mir.1 [
+-- Locals 46..48 hold the tag and copies. With parameter 4, local 49 replaces
+-- the original result local and 50 holds the checked parameter copy.
+abbrev probe_tag : Option ℕ → Ty → Ty → ℕ → ℕ → Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
+probe_tag source temp result dest ret reverse byte literal via final ptr tail = elim mir.1 [
     of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
         entry ∷ _ ↦
           let fields = cond reverse [ byte, generic 2 ] [ generic 2, byte ] in
@@ -116,10 +120,18 @@ tagged_probe result dest ret reverse byte literal via final ptr tail = elim mir.
                 let end = assign 10 (construct root_ty 0 args) ⨾ b in
                 cond reverse (tag (array (sibling ⨾ pair ⨾ end))) (array (tag (pair ⨾ sibling ⨾ end))) in
           let vars = locals result non_null bool (int u32) unit ++ [ byte, byte, byte, result ] in
-          let probe = record f { result = result; variables = vars; body = build ret init ptr dest tail } in
+          let probe = record f {
+                result = result;
+                parameters = elim source [ none ↦ f.parameters | std.Option.some _ ↦ f.parameters ++ [ int u64 ] ];
+                variables = elim source [ none ↦ vars
+                  | std.Option.some _ ↦ elim vars [ _ ∷ xs ↦ xs ++ [ temp, result ] | [] ↦ [] ] ];
+                body = build source ret init ptr dest tail } in
           elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
       | _ ↦ false ]
   | _ ↦ false ]
+
+abbrev tagged_probe : Ty → ℕ → ℕ → Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
+tagged_probe = probe_tag none unit
 
 abbrev tagged : Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
 tagged = tagged_probe (int u32) 39 4
@@ -166,12 +178,14 @@ tag_checks reverse words sibling =
   not (tagged_probe width 47 4 reverse width literal 46 47 9 valid) &&
   not (tagged_probe width 49 8 reverse width literal 46 47 9 valid)
 
-abbrev tagged_checks : Bool → ℕ → ℕ → Bool
-tagged_checks reverse words sibling =
+abbrev tagged_checks : Bool → Bool → ℕ → ℕ → Bool
+tagged_checks runtime reverse words sibling =
   let byte = int u8 in
   let width = cond wide (int u64) byte in
-  let literal = constant width (cond wide 18446744073709551615 255) in
-  let run = tagged reverse width in
+  let literal = cond runtime (copy 50) (constant width (cond wide 18446744073709551615 255)) in
+  let probe = probe_tag (cond runtime (std.Option.some 4) none) width in
+  let ret = cond runtime 49 4 in
+  let run = probe (int u32) 39 ret reverse width in
   let ok = run literal 46 47 9 in
   let root = deref (copy 9) root_ty in
   let p = field_of root 0 words in
@@ -195,11 +209,18 @@ tagged_checks reverse words sibling =
   ok valid && loaded (get z p p) && stored (put o p p (done 1)) && ok (body (put o p p (done 1)) (get z p p)) &&
   not (run (constant width (cond wide 18446744073709551616 256)) 46 47 9 valid) &&
   not (run (constant (cond wide byte (int u64)) 7) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
-  not (tagged reverse (int u32) (constant (int u32) 7) 46 47 9 valid) &&
-  not (tagged_probe (cond wide byte (int u64)) 49 4 reverse width literal 46 47 9
+  not (probe (int u32) 39 ret reverse (int u32) (constant (int u32) 7) 46 47 9 valid) &&
+  not (probe (cond wide byte (int u64)) 49 ret reverse width literal 46 47 9
     (body hit (assign 49 (load (field_of root 0 sibling)) ⨾ skip))) &&
-  not (tagged_probe (int u32) 39 7 reverse width literal 46 47 9 valid) &&
-  not (tagged_probe (int u32) 26 4 reverse width literal 46 47 9 valid) &&
+  not (probe (int u32) 39 7 reverse width literal 46 47 9 valid) &&
+  not (probe (int u32) 26 ret reverse width literal 46 47 9 valid) &&
+  cond runtime (not (run (copy 4) 46 47 9 valid) && not (run (constant width 7) 46 47 9 valid) &&
+    not (probe_tag (std.Option.some 3) width (int u32) 39 ret reverse width literal 46 47 9 valid) &&
+    not (probe_tag (std.Option.some 4) usize (int u32) 39 ret reverse width literal 46 47 9 valid) &&
+    not (probe width 51 ret reverse width literal 46 47 9
+      (body hit (assign 51 (load (field_of root 0 sibling)) ⨾ skip))) &&
+    not (stored (write z p p 2 19 21 (deref (copy 23) (int u32)) (done 1))) &&
+    not (ok load_body) && not (ok (body hit skip))) true &&
   not (run literal 8 47 9 valid) && not (run literal 46 46 9 valid) && not (run literal 46 47 40 valid) &&
   rejects (field_of root 0 sibling) && rejects (field_of root 1 words) && rejects root &&
   rejects (field_of (deref (copy 40) root_ty) 0 words) &&
@@ -267,7 +288,8 @@ checks = elim mir.1 [ of_type _ decl ∷ of_code _ f ∷ _ ↦ elim decl.variant
     [ [ _, _ ] ] ↦ elim f.result [
         int u8 ↦ tag_checks false 0 1 && tag_checks true 1 0
       | int u64 ↦ tag_checks false 0 1 && tag_checks true 1 0
-      | _ ↦ tagged_checks false 0 1 && tagged_checks true 1 0 ]
+      | _ ↦ tagged_checks false false 0 1 && tagged_checks false true 1 0 &&
+             cond wide (tagged_checks true false 0 1 && tagged_checks true true 1 0) true ]
   | _ ↦ plain_checks ] | _ ↦ plain_checks ]
 
 value : Option (String × String)

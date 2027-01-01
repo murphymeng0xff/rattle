@@ -420,6 +420,8 @@ value = {lowering}
             expected.append(('u64', str(n)))
             if template == 'WideTaggedWordsConditionalMir':
                 expected.append(('u8', '1'))
+        if template == 'WideTaggedWordsConditionalMir':
+            expected.extend([('u8', '1')] * 8)
         require(literals == expected, 'unexpected tag or guard literals; see Lower.out')
     if template == 'ReplayMir':
         project = apple / 'antt-project.json'
@@ -846,7 +848,9 @@ def check_integer(directory, case, generated):
         tag, expected = 'words_conditional', 'words_conditional triples=512 calls=8192 mismatches=0'
     elif case == 'word_field_conditional':
         tag, expected = case, 'word_field_conditional triples=512 calls=8192 mismatches=0'
-    elif case in ('tagged_words_conditional', 'wide_tagged_words_conditional'):
+    elif case == 'wide_tagged_words_conditional':
+        tag, expected = case, f'{case} triples=512 calls=114688 mismatches=0'
+    elif case == 'tagged_words_conditional':
         tag, expected = case, f'{case} triples=512 calls=16384 mismatches=0'
     elif case == 'conditional_tag':
         tag, expected = case, 'conditional_tag triples=512 calls=24576 mismatches=0'
@@ -1140,7 +1144,7 @@ def main(argv=None):
                           help='compare conditional u32 pair updates and reads in both tag layouts against C')
     examples.add_argument('--check-wide-tagged-words-conditional', dest='compare', action='store_const',
                           const='wide_tagged_words_conditional',
-                          help='compare conditional u32 pair updates beside a literal u64 tag with C')
+                          help='compare conditional u32 pair updates beside a u64 literal or argument with C')
     examples.add_argument('--check-wide-conditional-tag', dest='compare', action='store_const',
                           const='wide_conditional_tag', help='compare u64 tag reads after conditional lane writes with C')
     examples.add_argument('--check-conditional-tag', dest='compare', action='store_const', const='conditional_tag',

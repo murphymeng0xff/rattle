@@ -59,3 +59,59 @@ pub extern "C" fn tag11(x: u32, y: u32, z: u32, flag: u8) -> u32 {
     if flag == 1 { m.words[1] = z; }
     m.words[1]
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words00_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[0] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words01_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[0] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words10_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[1] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words11_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[1] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag00_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag01_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[0] = z; }
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag10_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag11_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[1] = z; }
+    m.words[1]
+}
