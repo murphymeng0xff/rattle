@@ -80,6 +80,18 @@ checks =
   let guarded : Operand → Rvalue → Statement → Bool = λ n t g. ok (branch n t g hit 41 1 9 7 4) in
   let stored : Body → Bool = λ b. ok (body (slot 23 b) 41 1 9 7 4) in
   let loaded : Body → Bool = λ b. stored (put b) in
+  let lane = constant usize 0 in
+  let fixed = read lane 23 23 37 44 w in
+  let fixed_hit = slot 23 (put fixed) in
+  loaded fixed && loaded (read (constant usize 1) 23 23 37 44 w) &&
+  not (loaded (read limit 23 23 37 44 w)) && not (loaded (read (constant usize 4294967297) 23 23 37 44 w)) &&
+  not (loaded (read (constant (int u64) 0) 23 23 37 44 w)) && not (loaded (read lane 43 23 37 44 w)) &&
+  not (loaded (read lane 23 43 37 44 w)) && not (loaded (read lane 23 23 28 44 w)) &&
+  not (loaded (read lane 23 23 37 43 w)) && not (loaded (read lane 23 23 37 44 (int u8))) &&
+  stored (write lane 23 23 28 7 32 w fixed) &&
+  not (stored (write (copy 3) 23 23 28 7 32 w fixed)) && not (loaded (put fixed)) &&
+  not (ok (body fixed_hit 32 1 9 7 4)) && not (ok (body fixed_hit 41 0 9 7 4)) &&
+  not (ok (body fixed_hit 41 1 9 7 9)) &&
   ok valid && ok (body hit 41 1 9 4294967295 4) &&
   not (accepts (int u64) non_null non_null valid) && not (accepts usize raw_pointer non_null valid) &&
   not (accepts usize non_null raw_pointer valid) &&

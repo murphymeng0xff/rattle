@@ -46,7 +46,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +PrivateEnv = Local → Option PrivateValue
 +
  mod _ (types : List Ty) (pool : List ℕ) (invoke : Call) (return_to : Location → Continuation) where
-@@ -1560,3 +1597,1075 @@
+@@ -1560,3 +1597,1079 @@
      choose_test kind eq reg k_reg on_hit (lower_keys kind reg keys on_hit fallback) alloc
 +
 +  abbrev byte_local : Local → Bool
@@ -826,8 +826,8 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +        [ int u32, int u32 ] ↦ conditional_lane layout ptr ty dest joined read scratch written r replacement first second
 +      | [ int u64, int u64 ] ↦ conditional_tag (int u64) layout ptr ty dest joined read (some (return_to argument))
 +      | _ ↦ none ]
-+  -- Both accesses must start from the checked local, even though the
-+  -- frontend builds separate index chains and reuses the address scratch.
++  -- Only the write must use the checked local. Both index chains reuse
++  -- the address scratch; a fixed read keeps its initial lane on a disjoint write.
 +  guarded_words state [ int u32, int u32, int u32, usize ] (int u32) (block (
 +      assign x (operand (copy zero)) ⨾ assign y (operand (copy (suc zero))) ⨾
 +      assign z (operand (copy (suc (suc zero)))) ⨾ assign i (operand (copy (suc (suc (suc zero))))) ⨾
@@ -852,13 +852,17 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    _ ← elim ts [ [ int u32, int u32, int u32, usize, usize, usize, usize, usize, bool, int u32, int u32, int u32 ] ↦
 +          some tt | _ ↦ none ]
 +    let env = update (update (reserve_words initial temps) x (field_reg left)) y (field_reg right)
-+    (_, _, after, write, _) ← guarded_init state.context bare_words none env ptr ty body
++    (first, second, after, write, _) ← guarded_init state.context bare_words none env ptr ty body
 +    (value, index, scratch, next, read) ← word_store_shape bare_words ptr ty after write
 +    _ ← only_if (eqb value z) tt
 +    _ ← elim index [ copy checked ↦ only_if (eqb checked i) tt | _ ↦ none ]
 +    (loaded, found, tail, via) ← word_load bare_words ptr ty read next
 +    _ ← elim tail [ skip ↦ only_if (eqb found dest && eqb via scratch) tt | _ ↦ none ]
-+    elim loaded [ copy checked ↦ only_if (eqb checked i) (word_cases r bits replacement replacement) | _ ↦ none ]
++    elim loaded [
++        copy checked ↦ only_if (eqb checked i) (word_cases r bits replacement replacement)
++      | constant usize zero ↦ some (word_cases r bits replacement first)
++      | constant usize (suc zero) ↦ some (word_cases r bits second replacement)
++      | _ ↦ none ]
 +  guarded_words state [ int u32, int u32, usize ] (int u32) (block (
 +      assign x (operand (copy zero)) ⨾ assign y (operand (copy (suc zero))) ⨾
 +      assign i (operand (copy (suc (suc zero)))) ⨾ block (block (
@@ -1122,7 +1126,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    ]
 
    abbrev mutual
-@@ -1589,3 +2698,18 @@
+@@ -1589,3 +2702,18 @@
 
 +    storage : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Continuation → (ℕ → Continuation) → Continuation
 +    storage ptr (assign id (operand (constant (int u8) bits)) ⨾ rest) live leave_live next leave = λ state. do
@@ -1141,7 +1145,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +
      step :
          Statement
-@@ -1597,2 +2721,41 @@
+@@ -1597,2 +2725,41 @@
            (elim [ zero ↦ next | suc depth ↦ leave depth ])
 +    step (Statement.with_storage ptr (int u8) body) live live_leave next leave = λ state. do
 +      _ ← only_if (not state.in_loop && not (live ptr)) tt
@@ -1183,7 +1187,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +            select_keys r 0 xs (finish_source dest live next) checked
 +        | _ ↦ none ]
      step (Statement.loop body) _ live_leave _ leave = λ state. do
-@@ -1720,5 +2883,14 @@
+@@ -1720,5 +2887,14 @@
        λ result after. return_to result (record after { context = saved_ctx })
 -  lower (local_types f) pool invoke restore_return f.body (λ _. false) (λ _ _. false) (λ _. none)
 -      (λ _ _. none) (record state { context = callee_ctx })

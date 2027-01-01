@@ -873,7 +873,12 @@ def check_integer(directory, case, generated):
     elif case == 'guarded_words':
         tag, expected = 'guarded_words', 'guarded_words hits=256 misses=896 mismatches=0'
     elif case == 'guarded_words_write':
-        tag, expected = case, 'guarded_words_write hits=2048 misses=7168 mismatches=0'
+        code = run(directory, 'code', ['/usr/bin/otool', '-tvV', 'compare'])
+        for name in ('guarded_write', 'guarded_write_rev', 'guarded_write_first', 'guarded_write_second'):
+            body = code.partition(f'\n_{name}:\n')[2].partition('\n_')[0]
+            require(len(re.findall(r'\bcmp\s+x3,\s*x(?:zr|\d+)\b', body)) == 2,
+                    f'{name}: expected two full-width index comparisons; see code.out')
+        tag, expected = case, 'guarded_words_write hits=4096 misses=14336 mismatches=0'
     elif case == 'pre_guard_words':
         tag, expected = 'pre_guard_words', 'pre_guard_words hits=384 misses=1344 mismatches=0'
     elif case == 'guarded_field':
@@ -1164,7 +1169,7 @@ def main(argv=None):
     examples.add_argument('--check-guarded-words', dest='compare', action='store_const', const='guarded_words',
                           help='compare guarded usize reads of local u32 pairs and their fallbacks with C')
     examples.add_argument('--check-guarded-words-write', dest='compare', action='store_const', const='guarded_words_write',
-                          help='compare guarded same-index updates and reads of local u32 pairs with C')
+                          help='compare guarded updates followed by same-index or fixed reads of local u32 pairs with C')
     examples.add_argument('--check-pre-guard-words', dest='compare', action='store_const', const='pre_guard_words',
                           help='compare reads of a local u32 pair initialized before the guard with C')
     examples.add_argument('--check-guarded-field', dest='compare', action='store_const', const='guarded_field',

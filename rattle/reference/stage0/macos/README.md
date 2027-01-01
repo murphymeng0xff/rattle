@@ -2884,7 +2884,7 @@ The arm64 C host compares 64 pairs at indices 0, 1, 2, 3, `UINT32_MAX`, 2^32,
 2^32 + 1, 2^63 and `SIZE_MAX`. Expect
 `guarded_words hits=256 misses=896 mismatches=0`.
 
-For a guarded write followed by a read at the same index, use a fresh directory:
+For a guarded write followed by a same-index or fixed-index read, use a fresh directory:
 
 ```sh
 /usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-guarded-words-write "$ANTT" "$OUT"
@@ -2892,12 +2892,17 @@ For a guarded write followed by a read at the same index, use a fresh directory:
 
 `guarded_words_write.rt` takes `(x: u32, y: u32, z: u32, i: usize)`. Only the
 `i < 2` arm creates a standalone `[u32; 2]`, writes `a[i] = z` once and returns
-`a[i]`. Both 64-bit index matches forward `z`; misses return the original
-`u32` literal (7 or 4294967294). `GuardedWordsWriteMir.antt.in` checks both
+`a[i]`, `a[0]` or `a[1]`. Reading the written lane forwards `z`. For a
+different lane the original constructor order matters: with `[y, x]`,
+writing at 1 leaves `a[0] == y`, and writing at 0 leaves `a[1] == x`.
+Misses return the original `u32` literal (7 or 4294967294), even for a
+fixed read. `GuardedWordsWriteMir.antt.in` checks both
 index chains, the private root, typed temporaries, shared address scratch,
 guard, exits and returned value. Other dynamic stores remain unsupported.
-The arm64 C host compares both exports for 512 triples at the nine indices
-above. Expect `guarded_words_write hits=2048 misses=7168 mismatches=0`.
+The test checks two 64-bit index comparisons per export with `otool`.
+The arm64 C host compares all four exports for 512 triples at the nine
+indices above, including values whose low 32 bits are 0 or 1. Expect
+`guarded_words_write hits=4096 misses=14336 mismatches=0`.
 
 For a standalone pair initialized **before** the guard, use a fresh directory:
 
