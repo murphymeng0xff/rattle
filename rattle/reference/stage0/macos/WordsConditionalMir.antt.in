@@ -203,6 +203,11 @@ tagged_checks runtime reverse words sibling =
   let valid = body hit load_body in
   let stored : Body → Bool = λ h. ok (body h load_body) in
   let loaded : Body → Bool = λ r. ok (body hit r) in
+  let tag = probe width 51 ret reverse width in
+  let check = tag literal 46 47 9 in
+  let load_tag : Place → Body = λ q. assign 51 (load q) ⨾ skip in
+  let read_tag = load_tag (field_of root 0 sibling) in
+  let valid_tag = body hit read_tag in
   let rejects : Place → Bool = λ q.
     not (stored (put z q p (done 1))) && not (stored (put z p q (done 1))) &&
     not (loaded (get o q p)) && not (loaded (get o p q)) in
@@ -217,8 +222,21 @@ tagged_checks runtime reverse words sibling =
   cond runtime (not (run (copy 4) 46 47 9 valid) && not (run (constant width 7) 46 47 9 valid) &&
     not (probe_tag (std.Option.some 3) width (int u32) 39 ret reverse width literal 46 47 9 valid) &&
     not (probe_tag (std.Option.some 4) usize (int u32) 39 ret reverse width literal 46 47 9 valid) &&
-    not (probe width 51 ret reverse width literal 46 47 9
-      (body hit (assign 51 (load (field_of root 0 sibling)) ⨾ skip))) &&
+    check valid_tag && check (body (put o p p (done 1)) read_tag) &&
+    not (tag (copy 4) 46 47 9 valid_tag) && not (tag (constant width 7) 46 47 9 valid_tag) &&
+    not (tag literal 8 47 9 valid_tag) && not (tag literal 46 46 9 valid_tag) &&
+    not (probe_tag (std.Option.some 3) width width 51 ret reverse width literal 46 47 9 valid_tag) &&
+    not (probe_tag (std.Option.some 4) usize width 51 ret reverse width literal 46 47 9 valid_tag) &&
+    not (check (body hit (load_tag p))) && not (check (body hit (load_tag (field_of root 1 sibling)))) &&
+    not (check (body hit (load_tag (field_of (deref (copy 40) root_ty) 0 sibling)))) &&
+    not (check (body (put (constant usize 2) p p (done 1)) read_tag)) &&
+    not (check (body (put (copy 0) p p (done 1)) read_tag)) && not (check (body (put z p p hit) read_tag)) &&
+    not (check (branch (constant byte 2) test guard hit 31 31 read_tag)) &&
+    not (check (branch (constant byte 1) test guard hit 31 32 read_tag)) &&
+    not (probe width 50 ret reverse width literal 46 47 9
+      (body hit (assign 50 (load (field_of root 0 sibling)) ⨾ skip))) &&
+    not (probe width 51 50 reverse width literal 46 47 9 valid_tag) &&
+    not (probe (int u32) 51 ret reverse width literal 46 47 9 valid_tag) &&
     not (stored (write z p p 2 19 21 (deref (copy 23) (int u32)) (done 1))) &&
     not (ok load_body) && not (ok (body hit skip))) true &&
   not (run literal 8 47 9 valid) && not (run literal 46 46 9 valid) && not (run literal 46 47 40 valid) &&

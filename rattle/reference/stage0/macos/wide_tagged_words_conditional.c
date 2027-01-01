@@ -8,12 +8,16 @@ extern update words00, words01, words10, words11, tag00, tag01, tag10, tag11;
 typedef uint32_t update_arg(uint32_t, uint32_t, uint32_t, uint8_t, uint64_t);
 extern update_arg words00_arg, words01_arg, words10_arg, words11_arg;
 extern update_arg tag00_arg, tag01_arg, tag10_arg, tag11_arg;
+typedef uint64_t read_tag(uint32_t, uint32_t, uint32_t, uint8_t, uint64_t);
+extern read_tag words0_tag, words1_tag, tag0_tag, tag1_tag;
 
 int main(void) {
     update *const words[2][2] = {{words00, words01}, {words10, words11}};
     update *const tag[2][2] = {{tag00, tag01}, {tag10, tag11}};
     update_arg *const words_arg[2][2] = {{words00_arg, words01_arg}, {words10_arg, words11_arg}};
     update_arg *const tag_arg[2][2] = {{tag00_arg, tag01_arg}, {tag10_arg, tag11_arg}};
+    read_tag *const words_tag[2] = {words0_tag, words1_tag};
+    read_tag *const tag_tag[2] = {tag0_tag, tag1_tag};
     const uint64_t runtime[] = {0, 1, 256, UINT64_C(1) << 32, UINT64_C(1) << 63, UINT64_MAX};
     const uint32_t values[] = {0, 1, 0xff, 0x12345678, 0x7fffffff, 0x80000000, 0xdeadbeef, UINT32_MAX};
     const uint8_t flags[] = {0, 1, 2, 255};
@@ -47,6 +51,11 @@ int main(void) {
                                 mismatches += words_arg[w][r](x, y, z, flags[f], c.tag) != c.words[r];
                                 mismatches += tag_arg[w][r](x, y, z, flags[f], d.tag) != d.words[r];
                                 calls += 2;
+                                if (r == 0) {
+                                    mismatches += words_tag[w](x, y, z, flags[f], runtime[n]) != c.tag;
+                                    mismatches += tag_tag[w](x, y, z, flags[f], runtime[n]) != d.tag;
+                                    calls += 2;
+                                }
                             }
                         }
             }

@@ -421,7 +421,7 @@ value = {lowering}
             if template == 'WideTaggedWordsConditionalMir':
                 expected.append(('u8', '1'))
         if template == 'WideTaggedWordsConditionalMir':
-            expected.extend([('u8', '1')] * 8)
+            expected.extend([('u8', '1')] * 12)
         require(literals == expected, 'unexpected tag or guard literals; see Lower.out')
     if template == 'ReplayMir':
         project = apple / 'antt-project.json'
@@ -849,7 +849,7 @@ def check_integer(directory, case, generated):
     elif case == 'word_field_conditional':
         tag, expected = case, 'word_field_conditional triples=512 calls=8192 mismatches=0'
     elif case == 'wide_tagged_words_conditional':
-        tag, expected = case, f'{case} triples=512 calls=114688 mismatches=0'
+        tag, expected = case, f'{case} triples=512 calls=163840 mismatches=0'
     elif case == 'tagged_words_conditional':
         tag, expected = case, f'{case} triples=512 calls=16384 mismatches=0'
     elif case == 'conditional_tag':

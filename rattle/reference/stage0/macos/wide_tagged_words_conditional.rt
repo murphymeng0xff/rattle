@@ -115,3 +115,31 @@ pub extern "C" fn tag11_arg(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u32 {
     if flag == 1 { m.words[1] = z; }
     m.words[1]
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words0_tag(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u64 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[0] = z; }
+    m.tag
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words1_tag(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u64 {
+    let mut m = WordsFirst { words: [x, y], tag: t };
+    if flag == 1 { m.words[1] = z; }
+    m.tag
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag0_tag(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u64 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[0] = z; }
+    m.tag
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag1_tag(x: u32, y: u32, z: u32, flag: u8, t: u64) -> u64 {
+    let mut m = TagFirst { tag: t, words: [y, x] };
+    if flag == 1 { m.words[1] = z; }
+    m.tag
+}
