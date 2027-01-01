@@ -872,6 +872,8 @@ def check_integer(directory, case, generated):
         tag, expected = case, 'wide_tagged_words_write triples=512 calls=28672 mismatches=0'
     elif case == 'guarded_words':
         tag, expected = 'guarded_words', 'guarded_words hits=256 misses=896 mismatches=0'
+    elif case == 'guarded_words_write':
+        tag, expected = case, 'guarded_words_write hits=2048 misses=7168 mismatches=0'
     elif case == 'pre_guard_words':
         tag, expected = 'pre_guard_words', 'pre_guard_words hits=384 misses=1344 mismatches=0'
     elif case == 'guarded_field':
@@ -1161,6 +1163,8 @@ def main(argv=None):
                           help='compare both lanes after one constant-index u32 pair update with C')
     examples.add_argument('--check-guarded-words', dest='compare', action='store_const', const='guarded_words',
                           help='compare guarded usize reads of local u32 pairs and their fallbacks with C')
+    examples.add_argument('--check-guarded-words-write', dest='compare', action='store_const', const='guarded_words_write',
+                          help='compare guarded same-index updates and reads of local u32 pairs with C')
     examples.add_argument('--check-pre-guard-words', dest='compare', action='store_const', const='pre_guard_words',
                           help='compare reads of a local u32 pair initialized before the guard with C')
     examples.add_argument('--check-guarded-field', dest='compare', action='store_const', const='guarded_field',
@@ -1308,6 +1312,7 @@ def run_cases(args, antt, output, mir_template):
                          'tagged_words_write': 'TaggedWordsWriteMir',
                          'wide_tagged_words_write': 'WideTaggedWordsWriteMir',
                          'guarded_words': 'GuardedWordsMir',
+                         'guarded_words_write': 'GuardedWordsWriteMir',
                          'pre_guard_words': 'PreGuardWordsMir',
                          'guarded_field': 'GuardedFieldMir',
                          'pre_guard_field': 'PreGuardFieldMir',

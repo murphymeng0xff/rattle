@@ -2876,14 +2876,28 @@ reverses the pair and returns `4294967294` on a miss. The patch checks the
 whole branch, both exits and the result join. Both element addresses must use
 the initialized private slot and copies of the same guarded local. Two 64-bit
 equality tests select lane 0 or 1; all other indices return the original `u32`
-literal. No array address is emitted. Writes and unguarded dynamic word reads
-remain unsupported.
+literal. No array address is emitted. Unguarded dynamic accesses remain unsupported.
 
 `GuardedWordsMir.antt.in` checks accepted reads and rejects malformed guards,
 copy chains, joins, slots, types and projections before rendering both exports.
 The arm64 C host compares 64 pairs at indices 0, 1, 2, 3, `UINT32_MAX`, 2^32,
 2^32 + 1, 2^63 and `SIZE_MAX`. Expect
 `guarded_words hits=256 misses=896 mismatches=0`.
+
+For a guarded write followed by a read at the same index, use a fresh directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-guarded-words-write "$ANTT" "$OUT"
+```
+
+`guarded_words_write.rt` takes `(x: u32, y: u32, z: u32, i: usize)`. Only the
+`i < 2` arm creates a standalone `[u32; 2]`, writes `a[i] = z` once and returns
+`a[i]`. Both 64-bit index matches forward `z`; misses return the original
+`u32` literal (7 or 4294967294). `GuardedWordsWriteMir.antt.in` checks both
+index chains, the private root, typed temporaries, shared address scratch,
+guard, exits and returned value. Other dynamic stores remain unsupported.
+The arm64 C host compares both exports for 512 triples at the nine indices
+above. Expect `guarded_words_write hits=2048 misses=7168 mismatches=0`.
 
 For a standalone pair initialized **before** the guard, use a fresh directory:
 
