@@ -25,6 +25,20 @@ baseline. Both commits and the blobs used by `git archive` must already be in th
 repository's object store. The second commit may be absent from a normal clone.
 The test does not fetch objects or invoke build scripts from either snapshot.
 
+The output directory must be outside **every Git checkout**, including linked
+worktrees and paths reached through symlinks. The driver rejects such paths before
+creating output: even `git apply --no-index` can exit successfully while silently
+skipping `storage.patch` when extraction is inside a checkout. Approval emission
+continues to use its intentionally unpatched backend in external scratch.
+The focused regression needs no AnTT execution:
+
+```sh
+python3 -IB rattle/reference/stage0/macos/output_path_test.py "$SCRATCH/output-path-test"
+```
+
+Use a new external scratch directory; this regression creates its own tiny Git
+fixture solely to reproduce the silent skip and check early rejection.
+
 ### Obtaining the pinned source objects
 
 At documentation baseline `b2733be3e3ece48569f2e8903a9508a8c71c5d4d`,

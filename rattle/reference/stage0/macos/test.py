@@ -76,6 +76,14 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def check_output_path(output):
+    # git apply --no-index still filters paths beneath an enclosing checkout.
+    # Resolve symlinks too, before creating any output or extracting archives.
+    output = output.resolve()
+    require(not any((parent / '.git').exists() for parent in (output, *output.parents)),
+            'output must be outside any Git checkout (git apply may silently skip patches)')
+
+
 stop_requested = False
 stop_time = None
 
@@ -1200,6 +1208,7 @@ def main(argv=None):
         mir_template = ''.join(part.capitalize() for part in args.check_mir.split('_')) + 'Mir'
     antt = str(args.antt.resolve(strict=True))
     output = args.output.resolve()
+    check_output_path(output)
     check_lid()
     output.mkdir(mode=0o700)
     os.environ.update(JOBS='1', RAYON_NUM_THREADS='1', OMP_NUM_THREADS='1', TMPDIR=str(output))
