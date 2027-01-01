@@ -2148,9 +2148,24 @@ A separate check at `be8b188296c8299c4c7ae71c94fe829c7f412b01` used two
 independent checkouts at different absolute paths and a third isolated checkout
 with spaces in both the source and output paths. Across all three builds, the
 generated assembly, object file and web host executable each had a consistent
-SHA-256 digest. The web host passed its self-test in all three builds. This
+SHA-256 digest. The web host passed its readiness probe in all three builds. This
 result applies only to the Mac tested with its local arm64 AnTT binary and
 Apple Swift 6.4.
+
+These checks have distinct scopes:
+
+* The `education_web.py build` host's `--self-test`, including builds with
+  `--grade-gate`, prints `native web host ready` and exits zero. This is a
+  readiness probe, not an approval or grade behavior matrix.
+* The standalone `education_grade.py APPROVAL_GRADE_ASSEMBLY NEW_OUTPUT`
+  builds a separate native fixture. Its successful output is
+  `synthetic grade checks=1311 passed`; the retained executable is
+  `NEW_OUTPUT/education-swift`. These synthetic grade checks are independent
+  of the web host readiness probe and do not exercise HTTP.
+* HTTP behavior is checked separately by `education_web_test.py` and the
+  opt-in `education_grade_web_test.py`, using the HTTP → serial Swift → native
+  Rattle path described below and in [education_grade.md](education_grade.md).
+  A readiness message alone does not establish those HTTP results.
 
 ### Loopback synthetic approval page
 
