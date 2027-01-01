@@ -1,0 +1,77 @@
+#[derive(Copy)]
+pub struct WordsFirst { pub words: [u32; 2], pub tag: u64 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_zero(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 0 };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_small(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 7 };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_above_byte(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 256 };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_above_word(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 4294967296 };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_max(x: u32, y: u32) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 18446744073709551615 };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_extra(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let m = WordsFirst { words: [x, y], tag: 4294967296 };
+    m.words[0]
+}
+
+#[derive(Copy)]
+pub struct TagFirst { pub tag: u64, pub words: [u32; 2] }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_zero(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 0, words: [y, x] };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_small(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 7, words: [y, x] };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_above_byte(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 256, words: [y, x] };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_above_word(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 4294967296, words: [y, x] };
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_max(x: u32, y: u32) -> u32 {
+    let m = TagFirst { tag: 18446744073709551615, words: [y, x] };
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_extra(x: u32, y: u32, z: u32, flag: u8) -> u32 {
+    let m = TagFirst { tag: 4294967296, words: [y, x] };
+    m.words[1]
+}

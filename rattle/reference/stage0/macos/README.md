@@ -3005,6 +3005,23 @@ addresses must project the declared array field of the same local slot.
 swapped operands, broken copies, temporary reuse, inconsistent projections,
 direct element stores and invalid indices. Only the selected `u32` leaves the slot.
 
+For `tag: u64` in either position, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-wide-tagged-words "$ANTT" "$OUT"
+```
+
+`wide_tagged_words.rt` reads the local `[u32; 2]` field at constant index 0 or 1.
+`wide_tagged_words.c` compares twelve scalar exports with independent C structs on
+arm64, including reversed lanes, high-bit inputs and two unused extra parameters.
+Expect `wide_tagged_words pairs=64 calls=768 mismatches=0`. The returned lane cannot
+reveal a truncated tag, so the runner also checks the lowered `u64` literals
+0, 7, 256, 2^32 and 2^64 − 1 in both orders. `WideTaggedWordsMir.antt.in`
+rejects overflow, width mismatches, broken copies, temporary reuse, wrong roots,
+invalid indices and incorrect returns. The wide-tag path accepts only a literal
+tag and a direct `u32` read from the initialized slot, with no element update,
+tag return, field binding or runtime index.
+
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 
 ```sh

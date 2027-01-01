@@ -1,0 +1,96 @@
+from RattleApple use render_exports
+from RattleApple.MachO use linked
+from RattleLanguage.Syntax use
+    Body, Operand, Place, Ty, address_of, assign, block, constant, construct, copy, deref,
+    element_of, exit, field_of, generic, int, load, non_null, operand, raw_pointer,
+    return, skip, store, u8, u32, u64, unreachable, usize, with_storage, ◌⨾◌
+from RattleReference.Encoding.BuiltIn use Definition, of_code, of_type
+from RattleReference.Prelude use Text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+
+abbrev mir : List (Text × ℕ) × List Definition
+mir = @MIR@
+
+-- Reuse the first export's array and wrapper generics, varying one link at a time.
+abbrev accepts : List (List Ty) → Ty → Ty → Ty → Ty → Ty → ℕ → Body → Bool
+accepts variants a b x y result dest body = elim mir.1 [
+    of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
+        entry ∷ _ ↦
+          let wrapper = of_type tid (record decl { variants = variants }) in
+          let t = generic 5 in
+          let probe = record f { result = result; variables = [ non_null, generic 3, generic 3, a, b, x, y,
+                t, t, t, usize, usize, usize, non_null, raw_pointer, usize, int u32 ];
+                body = with_storage 2 t body ⨾ return (copy dest) ⨾ skip } in
+          elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [
+              none ↦ false | _ ↦ true ]
+      | _ ↦ false ]
+  | _ ↦ false ]
+
+abbrev tag : Operand → ℕ → Body → Body
+tag value src tail = assign 5 (operand value) ⨾ assign 6 (operand (copy src)) ⨾ tail
+
+abbrev array : Body → Body
+array tail = assign 3 (construct (generic 3) 0 [ copy 0, copy 1 ]) ⨾ assign 4 (operand (copy 3)) ⨾ tail
+
+abbrev init : ℕ → ℕ → ℕ → List Operand → Place → Body → Body
+init x y dst args target tail =
+    assign 7 (operand (copy x)) ⨾ assign dst (operand (copy y)) ⨾
+    assign 9 (construct (generic 5) 0 args) ⨾ assign 10 (operand (copy 9)) ⨾
+    block (block (assign 11 (operand (copy 10)) ⨾ store target (copy 11) ⨾
+      exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail
+
+abbrev read : Operand → Place → Place → ℕ → ℕ → Body
+read index p q src scratch =
+    assign 12 (operand index) ⨾ assign 13 (operand (copy 12)) ⨾ assign 14 (operand (copy 13)) ⨾
+    assign 15 (address_of (element_of p (copy 14))) ⨾
+    assign 16 (address_of (deref (copy 15) (int u32))) ⨾ assign 17 (operand (copy src)) ⨾
+    assign 15 (address_of (element_of q (copy 17))) ⨾ assign 18 (load (deref (copy scratch) (int u32))) ⨾ skip
+
+abbrev checks : Bool
+checks =
+  let a = generic 3 in
+  let w = int u64 in
+  let u = int u32 in
+  let b = int u8 in
+  let p = deref (copy 2) (generic 5) in
+  let q = deref (copy 15) (generic 5) in
+  let f = field_of p 0 0 in
+  let g = field_of p 0 1 in
+  let idx = constant usize 0 in
+  let first = read idx f f 13 15 in
+  let other = read idx g g 13 15 in
+  let args = [ copy 7, copy 8 ] in
+  let linit = init 4 6 8 args p in
+  let rinit = init 6 4 8 args p in
+  let left = [ [ generic 2, w ] ] in
+  let right = [ [ w, generic 2 ] ] in
+  let l = accepts left w w a w u 18 in
+  let r = accepts right w w w a u 18 in
+  let literal = constant w 4294967296 in
+  let wide = tag literal 5 in
+  let ok : Body → Bool = λ body. l (array (wide (linit body))) in
+  let rev : Body → Bool = λ body. r (wide (array (rinit body))) in
+  let valid = array (wide (linit first)) in
+  ok first && rev other && ok (read (constant usize 1) f f 13 15) && rev (read (constant usize 1) g g 13 15) &&
+  l (array (tag (constant w 7) 5 (linit first))) && r (tag (constant w 256) 5 (array (rinit other))) &&
+  l (array (tag (constant w 18446744073709551615) 5 (linit first))) &&
+  not (l (array (tag (constant w 18446744073709551616) 5 (linit first)))) &&
+  not (r (tag (constant b 7) 5 (array (rinit other)))) && not (l (array (tag (copy 0) 5 (linit first)))) &&
+  not (accepts [ [ generic 2, b ] ] w w a w u 18 valid) &&
+  not (accepts [ [ generic 2, w ], [] ] w w a w u 18 valid) &&
+  not (accepts left b w a w u 18 valid) && not (accepts left w u a w u 18 valid) &&
+  not (accepts left w w a b u 18 valid) && not (accepts left w w w a u 18 valid) &&
+  not (accepts left w w a w w 18 valid) && not (accepts left w w a w u 0 valid) &&
+  not (r (tag literal 6 (array (rinit other)))) && not (r (array (wide (rinit other)))) &&
+  not (l (array (wide (init 4 5 8 args p first)))) &&
+  not (l (array (wide (init 4 6 6 [ copy 7, copy 6 ] p first)))) &&
+  not (r (wide (array (init 6 4 8 [ copy 8, copy 7 ] p other)))) &&
+  not (l (array (wide (init 4 6 8 args q first)))) &&
+  not (ok other) && not (rev first) && not (ok (read idx f g 13 15)) &&
+  not (rev (read idx (field_of q 0 1) g 13 15)) && not (ok (read idx f (field_of p 1 0) 13 15)) &&
+  not (ok (read (constant usize 2) f f 13 15)) && not (rev (read (copy 0) g g 13 15)) &&
+  not (ok (read idx f f 12 15)) && not (rev (read idx g g 13 2)) &&
+  not (ok (store (element_of f idx) (copy 0) ⨾ first))
+
+value : Option (String × String)
+value = cond checks (render_exports linked mac mir) none

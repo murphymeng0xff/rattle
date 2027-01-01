@@ -410,6 +410,11 @@ def mir_probe(apple, nf, lowering, template):
 value = {lowering}
 ''')
     require(lowered.startswith('accepted '), 'lowering failed; see Lower.out')
+    if template == 'WideTaggedWordsMir':
+        # Lane results cannot expose narrowing or substitution of the unused tag.
+        literals = re.findall(r'constant \(int (u\d+)\) (\d+)', lowered.replace('RattleLanguage.Syntax.', ''))
+        tags = [0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32]
+        require(literals == [('u64', str(n)) for n in tags * 2], 'unexpected tag literals; see Lower.out')
     if template == 'ReplayMir':
         project = apple / 'antt-project.json'
         config = json.loads(project.read_text())
@@ -836,6 +841,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'bound_words', 'bound_words pairs=64 calls=256 mismatches=0'
     elif case == 'tagged_words':
         tag, expected = 'tagged_words', 'tagged_words pairs=64 calls=256 mismatches=0'
+    elif case == 'wide_tagged_words':
+        tag, expected = case, 'wide_tagged_words pairs=64 calls=768 mismatches=0'
     elif case == 'bound_tagged_words':
         tag, expected = 'bound_tagged_words', 'bound_tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'mixed':
@@ -1116,6 +1123,8 @@ def main(argv=None):
                           help='compare constant reads after binding a local [u32; 2] field with C')
     examples.add_argument('--check-tagged-words', dest='compare', action='store_const', const='tagged_words',
                           help='compare direct [u32; 2] reads with a u8 sibling in either order against C')
+    examples.add_argument('--check-wide-tagged-words', dest='compare', action='store_const', const='wide_tagged_words',
+                          help='compare direct [u32; 2] reads with a literal u64 sibling in either order against C')
     examples.add_argument('--check-bound-tagged-words', dest='compare', action='store_const', const='bound_tagged_words',
                           help='compare reads after binding a [u32; 2] field with a u8 sibling in either order against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')
@@ -1246,6 +1255,7 @@ def run_cases(args, antt, output, mir_template):
                          'pre_guard_tagged_words': 'PreGuardTaggedWordsMir',
                          'word_field': 'WordFieldMir', 'bound_words': 'BoundWordsMir',
                          'tagged_words': 'TaggedWordsMir', 'bound_tagged_words': 'BoundTaggedWordsMir',
+                         'wide_tagged_words': 'WideTaggedWordsMir',
                          **NESTED}.get(case)
         apple = prepare_apple(directory, core=example or args.check_pick,
                               patch=not example or case == 'education_index' or storage_probe)
