@@ -59,3 +59,59 @@ pub extern "C" fn tag11(x: u32, y: u32, z: u32) -> u32 {
     m.words[1] = z;
     m.words[1]
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_arg00(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: tag };
+    m.words[0] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_arg01(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: tag };
+    m.words[0] = z;
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_arg10(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: tag };
+    m.words[1] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn words_arg11(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = WordsFirst { words: [x, y], tag: tag };
+    m.words[1] = z;
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_arg00(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = TagFirst { tag: tag, words: [x, y] };
+    m.words[0] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_arg01(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = TagFirst { tag: tag, words: [x, y] };
+    m.words[0] = z;
+    m.words[1]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_arg10(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = TagFirst { tag: tag, words: [x, y] };
+    m.words[1] = z;
+    m.words[0]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tag_arg11(x: u32, y: u32, z: u32, tag: u64) -> u32 {
+    let mut m = TagFirst { tag: tag, words: [x, y] };
+    m.words[1] = z;
+    m.words[1]
+}

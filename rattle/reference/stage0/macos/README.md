@@ -3032,14 +3032,18 @@ For a single straight-line write before the read, use a fresh output directory:
 /usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-wide-tagged-words-write "$ANTT" "$OUT"
 ```
 
-`wide_tagged_words_write.rt` takes three `u32` arguments: two initial lanes and
-the replacement. `wide_tagged_words_write.c` checks both field orders and all
-four write/read index pairs on arm64. Expect
-`wide_tagged_words_write triples=512 calls=4096 mismatches=0`. The runner checks
-the lowered literals 2^32 and 2^64 − 1 in both orders. `TaggedWordsWriteMir.antt.in`
-exercises both tag widths, including overflow, broken copies, wrong projections,
-scratch reuse and invalid indices. With a literal `u64` tag, only a constant-index
-`u32` lane can be returned.
+`wide_tagged_words_write.rt` takes three `u32` arguments (two initial lanes and
+the replacement) and, for the eight `_arg` exports, a fourth `u64` argument.
+`wide_tagged_words_write.c` checks both field orders and all four write/read
+index pairs on arm64 with literal tags and six runtime tags including 2^32,
+2^63 and 2^64 − 1. Expect `wide_tagged_words_write triples=512 calls=28672 mismatches=0`.
+The runner checks the lowered literals 2^32 and 2^64 − 1 in both orders.
+For `(u32, u32, u32, u64) -> u32`, the tag must come from the checked local
+copy of argument 3 and the replacement from the copy of argument 2. Only a
+single unconditional constant-index write followed by a constant-index lane
+read is supported. `TaggedWordsWriteMir.antt.in` rejects literal substitution,
+skipped copies, wrong types or projections, scratch misuse, invalid indices
+and returns other than the selected lane.
 
 For a single conditional write, use a fresh output directory:
 

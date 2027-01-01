@@ -19,37 +19,47 @@ wide = @WIDE@
 abbrev width : Ty
 width = cond wide (int u64) (int u8)
 
-abbrev accepts : Bool → Operand → Ty → Ty → Ty → ℕ → Body → Bool
-accepts reverse tag scratch value_ty result dest tail = elim mir.1 [
+-- Keep locals 4..32 common to both signatures. With a fourth argument,
+-- move the storage root to 33 and use 34..38 for the export copies.
+abbrev accepts : Bool → Bool → ℕ → Ty → ℕ → ℕ → Operand → Ty → Ty → Ty → ℕ → Body → Bool
+accepts reverse runtime source tag_ty link ret tag scratch value_ty result dest tail = elim mir.1 [
     of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
         entry ∷ _ ↦
           let a = generic 3 in
           let t = generic 6 in
+          let ptr = cond runtime 33 3 in
           let fields = cond reverse [ width, generic 2 ] [ generic 2, width ] in
           let wrapper = of_type tid (record decl { variants = [ fields ] }) in
           let array_init : Body → Body = λ b.
               assign 4 (construct a 0 [ copy 0, copy 1 ]) ⨾ assign 5 (operand (copy 4)) ⨾ b in
           let tag_init : Body → Body = λ b.
-              assign 6 (operand tag) ⨾ assign 7 (operand (copy 6)) ⨾ b in
+              assign 6 (operand tag) ⨾ assign 7 (operand (copy link)) ⨾ b in
           let init = assign 8 (operand (copy (cond reverse 7 5))) ⨾
               assign 9 (operand (copy (cond reverse 5 7))) ⨾
               assign 10 (construct t 0 [ copy 8, copy 9 ]) ⨾ assign 11 (operand (copy 10)) ⨾
-              block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy 3) t) (copy 12) ⨾
+              block (block (assign 12 (operand (copy 11)) ⨾ store (deref (copy ptr) t) (copy 12) ⨾
                 exit 1 ⨾ skip) ⨾ unreachable ⨾ skip) ⨾ tail in
-          let probe = record f { result = result; variables = [ non_null, a, a, width, width, cond reverse width a,
-                cond reverse a width, t, t, t, int u32, int u32, usize, usize, usize, scratch,
-                raw_pointer, usize, value_ty, usize, unit, unit, usize, usize, usize, raw_pointer,
-                usize, int u32, non_null, width ];
-                body = with_storage 3 t (cond reverse (tag_init (array_init init)) (array_init (tag_init init))) ⨾
-                  return (copy dest) ⨾ skip } in
+          let slot = with_storage ptr t (cond reverse (tag_init (array_init init)) (array_init (tag_init init))) in
+          let u = int u32 in
+          let vars = a ∷ a ∷ width ∷ width ∷ cond reverse width a ∷
+                cond reverse a width ∷ t ∷ t ∷ t ∷ u ∷ u ∷ usize ∷ usize ∷ usize ∷ scratch ∷
+                raw_pointer ∷ usize ∷ value_ty ∷ usize ∷ unit ∷ unit ∷ usize ∷ usize ∷ usize ∷ raw_pointer ∷
+                usize ∷ u ∷ non_null ∷ width ∷ cond runtime [ non_null, u, u, u, tag_ty, u ] [] in
+          let probe = record f { result = result;
+                parameters = cond runtime [ u, u, u, int u64 ] f.parameters;
+                variables = cond runtime vars (non_null ∷ vars);
+                body = cond runtime (block (assign 34 (operand (copy 0)) ⨾ assign 35 (operand (copy 1)) ⨾
+                  assign 36 (operand (copy 2)) ⨾ assign 37 (operand (copy source)) ⨾ slot ⨾
+                  assign 38 (operand (copy dest)) ⨾ skip) ⨾ return (copy ret) ⨾ skip)
+                  (slot ⨾ return (copy dest) ⨾ skip) } in
           elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [
               none ↦ false | _ ↦ true ]
       | _ ↦ false ]
   | _ ↦ false ]
 
-abbrev write_from : ℕ → Operand → Place → Place → ℕ → Body → Body
-write_from src index p q r tail =
-    assign 13 (operand (copy 2)) ⨾ assign 14 (operand (copy 13)) ⨾
+abbrev write_from : ℕ → ℕ → Operand → Place → Place → ℕ → Body → Body
+write_from replacement src index p q r tail =
+    assign 13 (operand (copy replacement)) ⨾ assign 14 (operand (copy 13)) ⨾
     assign 15 (operand index) ⨾ assign 16 (operand (copy 15)) ⨾ assign 17 (operand (copy 16)) ⨾
     assign 18 (address_of (element_of p (copy 17))) ⨾
     assign 19 (address_of (deref (copy 18) (int u32))) ⨾ assign 20 (operand (copy 16)) ⨾
@@ -64,17 +74,20 @@ read index p q r =
     assign 28 (address_of (deref (copy r) (int u32))) ⨾ assign 29 (operand (copy 26)) ⨾
     assign r (address_of (element_of q (copy 29))) ⨾ assign 30 (load (deref (copy r) (int u32))) ⨾ skip
 
-abbrev checks : Bool → ℕ → ℕ → Bool
-checks reverse words tag =
+abbrev checks : Bool → Bool → ℕ → ℕ → Bool
+checks runtime reverse words tag =
   let u = int u32 in
-  let literal = constant width (cond wide 18446744073709551615 255) in
-  let test : Operand → Body → Bool = λ t. accepts reverse t non_null u u 30 in
-  let ok = test literal in
+  let init = cond runtime (copy 37) (constant width (cond wide 18446744073709551615 255)) in
+  let accept = accepts reverse runtime 3 width 6 38 in
+  let test : Operand → Body → Bool = λ t. accept t non_null u u 30 in
+  let ok = test init in
   let z = constant usize 0 in
   let o = constant usize 1 in
-  let root = deref (copy 3) (generic 6) in
+  let ptr = cond runtime 33 3 in
+  let root = deref (copy ptr) (generic 6) in
   let p = field_of root 0 words in
-  let write = write_from 14 in
+  let replacement = cond runtime 36 2 in
+  let write = write_from replacement 14 in
   let put : Operand → Body → Body = λ i. write i p p 18 in
   let first = read z p p 18 in
   let second = read o p p 18 in
@@ -87,17 +100,25 @@ checks reverse words tag =
   ok valid && ok (put z second) && ok (put o first) && ok (put o second) &&
   rejects_base (field_of root 0 tag) && rejects_base (field_of root 1 words) &&
   rejects_base (field_of (deref (copy 31) (generic 6)) 0 words) &&
-  rejects_base (field_of (deref (copy 3) (generic 3)) 0 words) &&
+  rejects_base (field_of (deref (copy ptr) (generic 3)) 0 words) &&
   rejects_index (constant usize 2) && rejects_index (copy 0) && rejects_index (constant (int u32) 0) &&
   not (test (constant width (cond wide 18446744073709551616 256)) valid) &&
   not (test (constant (cond wide (int u8) (int u64)) 7) valid) && not (test (copy 0) valid) &&
-  not (accepts reverse literal raw_pointer u u 30 valid) && not (accepts reverse literal non_null (int u8) u 30 valid) &&
-  not (ok (write_from 13 z p p 18 first)) &&
-  cond wide (not (accepts reverse literal non_null u u 0 valid) &&
-             not (accepts reverse literal non_null u width 30 valid) &&
-             not (accepts reverse literal non_null u width 32
+  not (accept init raw_pointer u u 30 valid) && not (accept init non_null (int u8) u 30 valid) &&
+  not (ok (write_from replacement 13 z p p 18 first)) &&
+  cond runtime (not (test (copy 3) valid) && not (test (constant width 7) valid) &&
+      not (accepts reverse true 2 width 6 38 init non_null u u 30 valid) &&
+      not (accepts reverse true 3 u 6 38 init non_null u u 30 valid) &&
+      not (accepts reverse true 3 width 37 38 init non_null u u 30 valid) &&
+      not (accepts reverse true 3 width 6 30 init non_null u u 30 valid) &&
+      not (ok (write_from 2 14 z p p 18 first)) && not (ok first)) true &&
+  cond wide (not (accept init non_null u u 0 valid) &&
+             not (accept init non_null u width 30 valid) &&
+             not (accept init non_null u width 32
                (put z (assign 32 (load (field_of root 0 tag)) ⨾ skip)))) true &&
   not (ok (write z p p 31 first)) && not (ok (put z (read o p p 31))) && not (ok (put o valid))
 
 value : Option (String × String)
-value = cond (checks false 0 1 && checks true 1 0) (render_exports linked mac mir) none
+value = cond (checks false false 0 1 && checks false true 1 0 &&
+              cond wide (checks true false 0 1 && checks true true 1 0) true)
+             (render_exports linked mac mir) none
