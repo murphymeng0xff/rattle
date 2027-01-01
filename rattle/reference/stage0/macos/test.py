@@ -877,7 +877,7 @@ def check_integer(directory, case, generated):
     elif case == 'tagged_words':
         tag, expected = 'tagged_words', 'tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'wide_tagged_words':
-        tag, expected = case, 'wide_tagged_words pairs=64 calls=2304 mismatches=0'
+        tag, expected = case, 'wide_tagged_words pairs=64 calls=3840 mismatches=0'
     elif case == 'bound_tagged_words':
         tag, expected = 'bound_tagged_words', 'bound_tagged_words pairs=64 calls=256 mismatches=0'
     elif case == 'mixed':
@@ -1166,7 +1166,7 @@ def main(argv=None):
     examples.add_argument('--check-tagged-words', dest='compare', action='store_const', const='tagged_words',
                           help='compare direct [u32; 2] reads with a u8 sibling in either order against C')
     examples.add_argument('--check-wide-tagged-words', dest='compare', action='store_const', const='wide_tagged_words',
-                          help='compare direct [u32; 2] reads with a literal u64 sibling in either order against C')
+                          help='compare [u32; 2] reads beside a literal or parameter u64 tag in either order against C')
     examples.add_argument('--check-bound-tagged-words', dest='compare', action='store_const', const='bound_tagged_words',
                           help='compare reads after binding a [u32; 2] field with a u8 sibling in either order against C')
     examples.add_argument('--check-pick', action='store_true', help='check runtime indexing of literal and host byte arrays')

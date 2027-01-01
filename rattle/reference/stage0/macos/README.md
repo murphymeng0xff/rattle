@@ -3012,14 +3012,15 @@ For `tag: u64` in either position, use a fresh output directory:
 ```
 
 `wide_tagged_words.rt` reads the local `[u32; 2]` field at constant index 0 or 1.
-`wide_tagged_words.c` compares sixteen scalar exports with independent C structs on
+`wide_tagged_words.c` compares twenty scalar exports with independent C structs on
 arm64, including reversed lanes, high-bit inputs and two unused extra parameters.
-Four exports take `(u32, u32, u64) -> u32` and cover both field orders and both
-indices. Each pair is tested with six unused third arguments, including 2^32,
-2^63 and 2^64 − 1. This signature requires a literal `u64` tag and a read-only
-array. The MIR checks reject the third argument and its local copy as tag sources,
-as well as reuse of the copy temporary and a mismatched return copy.
-Expect `wide_tagged_words pairs=64 calls=2304 mismatches=0`. The returned lane cannot
+Eight exports take `(u32, u32, u64) -> u32`. Four use a literal tag and four
+initialize the tag from the third argument. Both groups cover both field orders
+and both indices with six third arguments, including 2^32, 2^63 and 2^64 − 1.
+Only the checked local copy of argument 2 can start the runtime tag copy chain.
+The MIR checks reject a direct use of argument 2, skipped copies, writes and
+returns other than the selected lane for this signature.
+Expect `wide_tagged_words pairs=64 calls=3840 mismatches=0`. The returned lane cannot
 reveal a truncated tag, so the runner also checks the lowered `u64` literals
 0, 7, 256, 2^32 and 2^64 − 1 in both orders. `WideTaggedWordsMir.antt.in`
 rejects overflow, width mismatches, broken copies, temporary reuse, wrong roots,

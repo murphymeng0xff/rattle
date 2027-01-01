@@ -31,13 +31,14 @@ accepts variants a b x y result dest body =
     (with_storage 2 t body ⨾ return (copy dest) ⨾ skip)
 
 -- Keep locals 3 through 18 for the initializer and read. Move the slot to 19.
-abbrev unused : Ty → Ty → Ty → ℕ → ℕ → ℕ → Body → Bool
-unused arg temp result src dst ret body =
+abbrev three : Bool → Ty → Ty → Ty → ℕ → ℕ → ℕ → Body → Bool
+three reverse arg temp result src dst ret body =
   let t = generic 5 in
   let u = int u32 in
   let w = int u64 in
-  renders [ [ generic 2, w ] ] [ u, u, arg ] result
-    [ generic 3, generic 3, w, w, generic 3, w, t, t, t, usize, usize, usize, non_null, raw_pointer, usize, u,
+  let a = generic 3 in
+  renders [ cond reverse [ w, generic 2 ] [ generic 2, w ] ] [ u, u, arg ] result
+    [ a, a, w, w, cond reverse w a, cond reverse a w, t, t, t, usize, usize, usize, non_null, raw_pointer, usize, u,
       non_null, u, u, temp, u ]
     (block (assign 20 (operand (copy 0)) ⨾ assign 21 (operand (copy 1)) ⨾ assign dst (operand (copy src)) ⨾
       with_storage 19 t body ⨾ assign 23 (operand (copy 18)) ⨾ skip) ⨾ return (copy ret) ⨾ skip)
@@ -62,21 +63,35 @@ read index p q src scratch =
     assign 16 (address_of (deref (copy 15) (int u32))) ⨾ assign 17 (operand (copy src)) ⨾
     assign 15 (address_of (element_of q (copy 17))) ⨾ assign 18 (load (deref (copy scratch) (int u32))) ⨾ skip
 
-abbrev unused_checks : Bool
-unused_checks =
+abbrev three_checks : Bool
+three_checks =
   let u = int u32 in
   let w = int u64 in
   let p = deref (copy 19) (generic 5) in
   let f = field_of p 0 0 in
   let lane : ℕ → Body = λ i. read (constant usize i) f f 13 15 in
-  let make : Operand → Body → Body = λ value tail.
-    assign 3 (construct (generic 3) 0 [ copy 20, copy 21 ]) ⨾ assign 4 (operand (copy 3)) ⨾
-    tag value 5 (init 4 6 8 [ copy 7, copy 8 ] p tail) in
+  let pair : Body → Body = λ tail.
+    assign 3 (construct (generic 3) 0 [ copy 20, copy 21 ]) ⨾ assign 4 (operand (copy 3)) ⨾ tail in
+  let args = [ copy 7, copy 8 ] in
+  let make : Operand → Body → Body = λ value tail. pair (tag value 5 (init 4 6 8 args p tail)) in
   let literal = make (constant w 4294967296) in
   let valid = literal (lane 0) in
+  let unused = three false in
   let ok = unused w w u 2 22 23 in
+  let arg = make (copy 22) in
+  let g = field_of p 0 1 in
+  let rev : Body → Bool = λ tail. three true w w u 2 22 23 (tag (copy 22) 5 (pair (init 6 4 8 args p tail))) in
   ok valid && ok (literal (lane 1)) &&
-  not (ok (make (copy 2) (lane 0))) && not (ok (make (copy 22) (lane 0))) &&
+  ok (arg (lane 0)) && ok (arg (lane 1)) &&
+  rev (read (constant usize 0) g g 13 15) && rev (read (constant usize 1) g g 13 15) &&
+  not (ok (make (copy 2) (lane 0))) && not (ok (make (copy 20) (lane 0))) &&
+  not (ok (pair (tag (copy 22) 22 (init 4 6 8 args p (lane 0))))) &&
+  not (ok (pair (tag (copy 22) 5 (init 4 22 8 args p (lane 0))))) &&
+  not (ok (pair (tag (copy 22) 5 (init 4 6 22 [ copy 7, copy 22 ] p (lane 0))))) &&
+  not (rev (lane 0)) && not (ok (arg (lane 2))) && not (ok (arg (read (copy 22) f f 13 15))) &&
+  not (ok (arg (read (constant usize 0) f (field_of (deref (copy 15) (generic 5)) 0 0) 13 15))) &&
+  not (ok (arg (store (element_of f (constant usize 0)) (copy 20) ⨾ lane 0))) &&
+  not (unused w w w 2 22 22 (arg (lane 0))) && not (unused w w u 2 22 18 (arg (lane 0))) &&
   not (unused u w u 2 22 23 valid) && not (unused w u u 2 22 23 valid) &&
   not (unused w w w 2 22 23 valid) && not (unused w w u 1 22 23 valid) &&
   not (unused w w u 2 5 23 valid) && not (unused w w u 2 22 18 valid) &&
@@ -132,4 +147,4 @@ checks =
   not (ok (store (element_of f idx) (copy 0) ⨾ first))
 
 value : Option (String × String)
-value = cond (checks && unused_checks) (render_exports linked mac mir) none
+value = cond (checks && three_checks) (render_exports linked mac mir) none
