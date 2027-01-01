@@ -14,18 +14,25 @@ mir = @MIR@
 
 -- The struct fixture declares M before the exports. Keep the lowered generic
 -- table: the standalone pair is term 5, M is term 6 and its pair is term 3.
+-- A u64 tag adds a type term before the u8 flag, shifting both indices.
+abbrev wide : Bool
+wide = @WIDE@
+
+abbrev pair_ty : Ty
+pair_ty = cond wide (generic 4) (generic 3)
+
 abbrev wrapped : Bool
 wrapped = elim mir.1 [ of_type _ _ ∷ _ ↦ true | _ ↦ false ]
 
 abbrev root_ty : Ty
-root_ty = cond wrapped (generic 6) (generic 5)
+root_ty = cond wide (generic 7) (cond wrapped (generic 6) (generic 5))
 
 -- Locals 40 and 41 are spare pointers, 42 is an uninitialized word and
 -- 43..45 build the inner array for M.
 abbrev locals : Ty → Ty → Ty → Ty → Ty → List Ty
 locals result scratch pred value_ty join =
       let a = root_ty in
-      let pair = cond wrapped (generic 3) a in
+      let pair = cond wrapped pair_ty a in
       let w = int u32 in
       let b = int u8 in
       [ result, w, w, w, b, non_null, a, a, a,
@@ -92,14 +99,14 @@ abbrev sample : ℕ → ℕ → ℕ → Body → Body
 sample y = build 4 (initialize y)
 
 -- Reuse the first export's generic table, reversing both fields together.
--- Locals 46..48 hold the tag literal and its copies; 49 is a fresh byte.
+-- Locals 46..48 hold the tag literal and its copies; 49 is a fresh result.
 abbrev tagged_probe : Ty → ℕ → ℕ → Bool → Ty → Operand → ℕ → ℕ → ℕ → Body → Bool
 tagged_probe result dest ret reverse byte literal via final ptr tail = elim mir.1 [
     of_type tid decl ∷ of_code id f ∷ rest ↦ elim mir.0 [
         entry ∷ _ ↦
           let fields = cond reverse [ byte, generic 2 ] [ generic 2, byte ] in
           let wrapper = of_type tid (record decl { variants = [ fields ] }) in
-          let array : Body → Body = λ b. assign 43 (construct (generic 3) 0 [ copy 5, copy 6 ]) ⨾
+          let array : Body → Body = λ b. assign 43 (construct pair_ty 0 [ copy 5, copy 6 ]) ⨾
                 assign 44 (operand (copy 43)) ⨾ b in
           let tag : Body → Body = λ b. assign 46 (operand literal) ⨾ assign 47 (operand (copy via)) ⨾ b in
           let init : Body → Body = λ b.
@@ -108,8 +115,8 @@ tagged_probe result dest ret reverse byte literal via final ptr tail = elim mir.
                 let args = cond reverse [ copy 48, copy 45 ] [ copy 45, copy 48 ] in
                 let end = assign 10 (construct root_ty 0 args) ⨾ b in
                 cond reverse (tag (array (sibling ⨾ pair ⨾ end))) (array (tag (pair ⨾ sibling ⨾ end))) in
-          let vars = locals result non_null bool (int u32) unit ++ [ byte, byte, byte, int u8 ] in
-          let probe = record f { variables = vars; body = build ret init ptr dest tail } in
+          let vars = locals result non_null bool (int u32) unit ++ [ byte, byte, byte, result ] in
+          let probe = record f { result = result; variables = vars; body = build ret init ptr dest tail } in
           elim (render_exports linked mac ([ entry ], wrapper ∷ of_code id probe ∷ rest)) [ none ↦ false | _ ↦ true ]
       | _ ↦ false ]
   | _ ↦ false ]
@@ -157,8 +164,9 @@ tag_checks reverse words sibling =
 abbrev tagged_checks : Bool → ℕ → ℕ → Bool
 tagged_checks reverse words sibling =
   let byte = int u8 in
-  let literal = constant byte 255 in
-  let run = tagged reverse byte in
+  let width = cond wide (int u64) byte in
+  let literal = constant width (cond wide 18446744073709551615 255) in
+  let run = tagged reverse width in
   let ok = run literal 46 47 9 in
   let root = deref (copy 9) root_ty in
   let p = field_of root 0 words in
@@ -180,14 +188,23 @@ tagged_checks reverse words sibling =
     not (stored (put z q p (done 1))) && not (stored (put z p q (done 1))) &&
     not (loaded (get o q p)) && not (loaded (get o p q)) in
   ok valid && loaded (get z p p) && stored (put o p p (done 1)) && ok (body (put o p p (done 1)) (get z p p)) &&
-  not (run (constant byte 256) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
-  not (tagged reverse (int u64) (constant (int u64) 7) 46 47 9 valid) &&
+  not (run (constant width (cond wide 18446744073709551616 256)) 46 47 9 valid) &&
+  not (run (constant (cond wide byte (int u64)) 7) 46 47 9 valid) && not (run (copy 8) 46 47 9 valid) &&
+  not (tagged reverse (int u32) (constant (int u32) 7) 46 47 9 valid) &&
+  not (tagged_probe (int u64) 49 4 reverse width literal 46 47 9
+    (body hit (assign 49 (load (field_of root 0 sibling)) ⨾ skip))) &&
+  not (tagged_probe (int u32) 39 7 reverse width literal 46 47 9 valid) &&
+  not (tagged_probe (int u32) 26 4 reverse width literal 46 47 9 valid) &&
   not (run literal 8 47 9 valid) && not (run literal 46 46 9 valid) && not (run literal 46 47 40 valid) &&
   rejects (field_of root 0 sibling) && rejects (field_of root 1 words) && rejects root &&
   rejects (field_of (deref (copy 40) root_ty) 0 words) &&
+  rejects (field_of (deref (copy 9) (generic 3)) 0 words) &&
+  not (stored (put (copy 0) p p (done 1))) && not (loaded (get (constant usize 2) p p)) &&
+  not (stored (write z p p 7 18 21 (deref (copy 23) (int u32)) (done 1))) &&
   not (stored (put (constant usize 2) p p (done 1))) && not (loaded (get (copy 0) p p)) &&
   not (stored (put z p p hit)) && not (stored (put z p p (done 0))) &&
   not (ok (branch (constant byte 2) test guard hit 31 31 load_body)) &&
+  not (ok (branch (constant byte 1) test guard hit 31 32 load_body)) &&
   not (loaded (read o p p 25 35 23)) && not (loaded (read o p p 34 35 41))
 
 abbrev plain_checks : Bool

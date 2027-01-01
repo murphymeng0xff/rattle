@@ -3033,8 +3033,23 @@ four write/read index pairs on arm64. Expect
 the lowered literals 2^32 and 2^64 − 1 in both orders. `TaggedWordsWriteMir.antt.in`
 exercises both tag widths, including overflow, broken copies, wrong projections,
 scratch reuse and invalid indices. With a literal `u64` tag, only a constant-index
-`u32` lane can be returned. Conditional writes, tag returns, field bindings and
-runtime indices remain unsupported for this layout.
+`u32` lane can be returned.
+
+For a single conditional write, use a fresh output directory:
+
+```sh
+/usr/bin/python3 -IB rattle/reference/stage0/macos/test.py --check-wide-tagged-words-conditional "$ANTT" "$OUT"
+```
+
+`wide_tagged_words_conditional.rt` writes one lane only when `flag == 1`, then
+reads a lane after the join. `wide_tagged_words_conditional.c` checks both local
+field orders, all four write/read index pairs and flags 0, 1, 2 and 255 on arm64.
+Expect `wide_tagged_words_conditional triples=512 calls=16384 mismatches=0`.
+The runner checks the lowered `u64` literals 2^32 and 2^64 − 1 and the `u8`
+guard in each layout. `WordsConditionalMir.antt.in` checks both tag widths,
+including malformed copies, projections, branches, joins and returns. Parameter
+tags, tag returns, field bindings and runtime indices remain unsupported for
+the wide layout.
 
 For `let a = m.words; a[0]` and `a[1]` on the single-field struct, use a fresh output directory:
 

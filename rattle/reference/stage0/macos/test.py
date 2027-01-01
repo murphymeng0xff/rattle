@@ -410,18 +410,26 @@ def mir_probe(apple, nf, lowering, template):
 value = {lowering}
 ''')
     require(lowered.startswith('accepted '), 'lowering failed; see Lower.out')
-    if template in ('WideTaggedWordsMir', 'WideTaggedWordsWriteMir'):
+    if template in ('WideTaggedWordsMir', 'WideTaggedWordsWriteMir', 'WideTaggedWordsConditionalMir'):
         # Lane results cannot expose narrowing or substitution of the unused tag.
         literals = re.findall(r'constant \(int (u\d+)\) (\d+)', lowered.replace('RattleLanguage.Syntax.', ''))
-        tags = ([1 << 32, (1 << 64) - 1] * 2 if template == 'WideTaggedWordsWriteMir'
-                else [0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32])
-        require(literals == [('u64', str(n)) for n in tags * 2], 'unexpected tag literals; see Lower.out')
+        tags = ([0, 7, 256, 1 << 32, (1 << 64) - 1, 1 << 32] if template == 'WideTaggedWordsMir'
+                else [1 << 32, (1 << 64) - 1] * 2)
+        expected = []
+        for n in tags * 2:
+            expected.append(('u64', str(n)))
+            if template == 'WideTaggedWordsConditionalMir':
+                expected.append(('u8', '1'))
+        require(literals == expected, 'unexpected tag or guard literals; see Lower.out')
     if template == 'ReplayMir':
         project = apple / 'antt-project.json'
         config = json.loads(project.read_text())
         config['mounts']['ReplayModel'] = str(Path(__file__).resolve().with_name('replay_model'))
         project.write_text(json.dumps(config))
-    if template in ('TaggedWordsWriteMir', 'WideTaggedWordsWriteMir'):
+    if template in ('WordsConditionalMir', 'WideTaggedWordsConditionalMir'):
+        proof = Path(__file__).with_name('WordsConditionalMir.antt.in').read_text()
+        proof = proof.replace('@WIDE@', 'true' if template == 'WideTaggedWordsConditionalMir' else 'false')
+    elif template in ('TaggedWordsWriteMir', 'WideTaggedWordsWriteMir'):
         proof = Path(__file__).with_name('TaggedWordsWriteMir.antt.in').read_text()
         proof = proof.replace('@WIDE@', 'true' if template == 'WideTaggedWordsWriteMir' else 'false')
     else:
@@ -820,8 +828,8 @@ def check_integer(directory, case, generated):
         tag, expected = 'words_conditional', 'words_conditional triples=512 calls=8192 mismatches=0'
     elif case == 'word_field_conditional':
         tag, expected = case, 'word_field_conditional triples=512 calls=8192 mismatches=0'
-    elif case == 'tagged_words_conditional':
-        tag, expected = case, 'tagged_words_conditional triples=512 calls=16384 mismatches=0'
+    elif case in ('tagged_words_conditional', 'wide_tagged_words_conditional'):
+        tag, expected = case, f'{case} triples=512 calls=16384 mismatches=0'
     elif case == 'conditional_tag':
         tag, expected = case, 'conditional_tag triples=512 calls=24576 mismatches=0'
     elif case == 'word_field_write':
@@ -1110,6 +1118,9 @@ def main(argv=None):
     examples.add_argument('--check-tagged-words-conditional', dest='compare', action='store_const',
                           const='tagged_words_conditional',
                           help='compare conditional u32 pair updates and reads in both tag layouts against C')
+    examples.add_argument('--check-wide-tagged-words-conditional', dest='compare', action='store_const',
+                          const='wide_tagged_words_conditional',
+                          help='compare conditional u32 pair updates beside a literal u64 tag with C')
     examples.add_argument('--check-conditional-tag', dest='compare', action='store_const', const='conditional_tag',
                           help='compare untouched u8 tags after a conditional u32 pair update with C')
     examples.add_argument('--check-words-write', dest='compare', action='store_const', const='words_write',
@@ -1253,6 +1264,7 @@ def run_cases(args, antt, output, mir_template):
                          'words_conditional': 'WordsConditionalMir',
                          'word_field_conditional': 'WordsConditionalMir',
                          'tagged_words_conditional': 'WordsConditionalMir',
+                         'wide_tagged_words_conditional': 'WideTaggedWordsConditionalMir',
                          'conditional_tag': 'WordsConditionalMir',
                          'word_field_write': 'WordFieldWriteMir',
                          'tagged_words_write': 'TaggedWordsWriteMir',

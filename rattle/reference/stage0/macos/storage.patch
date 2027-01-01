@@ -726,7 +726,7 @@ diff --git a/rattle/bootstrap/apple/src/Scalar.antt b/rattle/bootstrap/apple/src
 +    let env = update (update (reserve_words initial temps) x (field_reg left)) y (field_reg right)
 +    (reserved, tag, init) ← word_prefix layout env body
 +    (first, second, after, branch, bits) ← guarded_init state.context layout tag reserved ptr ty init
-+    elim (wide_tag layout) [
++    elim (wide_tag layout && elim branch [ assign _ _ ⨾ _ ↦ true | _ ↦ false ]) [
 +        true ↦ elim [ result_ty, out_ty ] [
 +            [ int u32, int u32 ] ↦ read_lane layout ptr ty dest after first second branch | _ ↦ none ]
 +      | false ↦ do
