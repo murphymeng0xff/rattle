@@ -34,3 +34,24 @@ are outside the inventory. Files, links, and generated source are not shipped
 with this manifest. Independent acceptance checked all inputs and source
 evidence, both mode profiles, and rejection of file/link type substitution,
 content changes, link-target changes, and additional inputs.
+
+## One macOS arm64 rebuild after admission
+
+The published manifest, verifier, and instructions at
+`murphymeng0xff/rattle@991129cb0759e1b24a9fe3df81abbc1dc5eb2b7f` matched
+the retained copies byte for byte. A clean directory without Git metadata
+received only the 1,201 listed inputs, preserving symlink targets and retained
+executable bits. No build products or caches were copied.
+
+The network probe, verifier, build, and sample all ran under the same sandbox
+policy. It denied network access and restricted writes to the work directory
+except for the null device. A loopback connection failed with `EPERM`.
+The build started only after the published verifier ran with `--profile retained`,
+accepted exactly 1,201 entries, reported `git_used: false`, and exited 0.
+
+With `ANTT` explicitly set to an existing Mach-O arm64 executable, the command
+`bash rattle/bootstrap/apple/build.sh macos multicall.rt macos-multicall`
+exited 0 in 42.457 seconds. The resulting Mach-O 64-bit arm64 executable wrote
+exactly `41 42 43 44 0a` to stdout and exited 0. These observations cover one
+sample and one build. The run did not test whether AnTT itself can be
+reproduced from source.
