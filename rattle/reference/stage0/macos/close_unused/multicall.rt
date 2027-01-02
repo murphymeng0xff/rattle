@@ -1,0 +1,16 @@
+fn write_chunk(data: *const u8, len: usize) -> isize {
+    unsafe { core::darwin::write(1, data, len) }
+}
+fn main() -> u8 {
+    let pid = unsafe { core::darwin::getpid() };
+    let n1 = write_chunk(&raw const b"AB"[0], 2);
+    let n2 = write_chunk(&raw const b"CD\n"[0], 3);
+    let rc = unsafe { core::darwin::close(1) };
+    if pid > 0 && n1 == 2 && n2 == 3 && rc == 0 {
+        0
+    } else if n1 < 0 || n2 < 0 || rc < 0 {
+        2
+    } else {
+        1
+    }
+}

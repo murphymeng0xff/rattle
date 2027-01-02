@@ -1,0 +1,4 @@
+fn main() -> u8 {
+    let written = unsafe { core::darwin::write(2, &raw const b"DONE\n"[0], 5) };
+    0
+}

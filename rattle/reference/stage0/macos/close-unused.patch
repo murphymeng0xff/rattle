@@ -1,0 +1,61 @@
+--- a/rattle/bootstrap/apple/src/Scalar.antt
++++ b/rattle/bootstrap/apple/src/Scalar.antt
+@@ -1002,8 +1002,8 @@
+     }))
+ ]
+
+-abbrev assign_syscall : State → Local → String → List Operand → Option State
+-assign_syscall state id name args = do
++abbrev assign_syscall : State → Local → String → List Operand → Bool → Option State
++assign_syscall state id name args dead_result = do
+   _ ← only_if state.framed tt
+   cond (is_named "getpid" name)
+       (elim args [
+@@ -1105,7 +1105,7 @@
+               (dest, s2) ← fresh s1
+               let after_fd = record s1 { chunks = append_code s1 (Arm64.move false 0 fd_reg) }
+               let after_bl = record after_fd { chunks = append_stub after_fd "close" }
+-              let final_chunks = append_code after_bl (Arm64.sxtw dest 0)
++              let final_chunks = cond dead_result after_bl.chunks (append_code after_bl (Arm64.sxtw dest 0))
+               let idx_name = "cidx" +++ num_str s2.close_count
+               let base_upd : State → State = λ s. record s {
+                 free = s2.free;
+@@ -1132,7 +1132,6 @@
+           none))
+
+ abbrev assign_local : State → Local → Rvalue → Option State
+-assign_local state id (intrinsic (system_call name) args) = assign_syscall state id name args
+ assign_local state id source = do
+   (loc, after) ← compute state source
+   some (record after { locals = update after.locals id loc })
+@@ -1205,6 +1204,18 @@
+       λ t. any (λ op. reads_operand op t) args || (not (eqb t dest) && next t)
+   live_stmt (return source) _ _ = reads_operand source
+   live_stmt _ _ _ = λ _. false
++
++-- A discarded unsafe binding forwards the result through three plain copies.
++-- The exit resumes at tail; none of the four locations may be live there.
++abbrev discarded_binding : Local → Body → (Local → Bool) → (ℕ → Local → Bool) → Bool
++discarded_binding id
++    (assign a (operand (copy src)) ⨾
++      (block (block (assign b (operand (copy x)) ⨾
++        (assign c (operand (copy y)) ⨾ (exit (suc zero) ⨾ skip))) ⨾ (unreachable ⨾ skip)) ⨾ tail))
++    next leave =
++    let live = live_body tail next leave in
++    eqb src id && eqb x a && eqb y b && not (live id || live a || live b || live c)
++discarded_binding _ _ _ _ = false
+
+ abbrev Continuation : Type 0
+ Continuation = State → Option (List Chunk × String × ℕ × Bool × Bool)
+@@ -1581,6 +1592,11 @@
+         → (ℕ → Continuation)
+         → Continuation
+     lower skip _ _ next _ = next
++    lower (assign id (intrinsic (system_call name) args) ⨾ rest) live_next live_leave next leave =
++        λ state. do
++          let dead = is_named "close" name && discarded_binding id rest live_next live_leave
++          after ← assign_syscall state id name args dead
++          lower rest live_next live_leave next leave (reclaim (live_body rest live_next live_leave) after)
+     lower (first ⨾ rest) live_next live_leave next leave =
+         let after_first = live_body rest live_next live_leave in
+         step first after_first live_leave (lower rest live_next live_leave next leave) leave
