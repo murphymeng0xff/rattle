@@ -1,0 +1,292 @@
+--- a/rattle/bootstrap/apple/src/Lib.antt
++++ b/rattle/bootstrap/apple/src/Lib.antt
+@@ -1871,7 +1871,21 @@
+   where
+     go : (fuel pc_off : ℕ) → KRegs → World → Script Value → List ScriptCaller → List Event → Bool
+     go zero _ _ _ _ _ _ = false
+-    go (suc f) pc_off kr world node stack seen =
++    go (suc zero) pc_off kr world node stack seen =
++        cond (not (eqb (pc_off % 4) 0 && leb (pc_off + 4) limit)) false (
++          cond (eqb pc_off epilogue_off)
++            (elim (k_get_const kr 0) [
++              | some raw ↦
++                  let status = raw % 2 ^ 32 in
++                  ltb status 256 && elim (Dar.run_until_call program world node stack) [
++                    | some (Dar.mir_done (int u8 (pos k)) end_world) ↦
++                        eqb k status && same_events end_world.trace seen
++                    | _ ↦ false
++                  ]
++              | none ↦ false
++            ])
++            false)
++    go (suc (suc g)) pc_off kr world node stack seen =
+         cond (not (eqb (pc_off % 4) 0 && leb (pc_off + 4) limit)) false (
+           cond (eqb pc_off epilogue_off)
+             (elim (k_get_const kr 0) [
+@@ -1918,7 +1932,7 @@
+                                                       result = Dar.reply_value idx;
+                                                     }) ];
+                                               } in
+-                                              go f (pc_off + 4) (k_after_call kr (k_const ret_val))
++                                              go (suc g) (pc_off + 4) (k_after_call kr (k_const ret_val))
+                                                 next_w (next (Dar.reply_value idx)) st
+                                                 (seen ++ Dar.exchange [] req (Dar.reply_value idx))
+                                         ])
+@@ -1942,7 +1956,7 @@
+                                 let next_w = record mw {
+                                   trace = Dar.exchange mw.trace req (Dar.reply_value idx);
+                                 } in
+-                                go f (pc_off + 4) (k_after_call kr k_unknown) next_w
++                                go (suc g) (pc_off + 4) (k_after_call kr k_unknown) next_w
+                                   (next (Dar.reply_value idx)) st
+                                   (seen ++ Dar.exchange [] req (Dar.reply_value idx)))
+                               false
+@@ -1956,24 +1970,24 @@
+                       (let count = word % 2 ^ 26 in
+                         ltb 0 count
+                         && ltb (pc_off + 4 * count) limit
+-                        && go f (pc_off + 4 * count) kr world node stack seen)
++                        && go (suc g) (pc_off + 4 * count) kr world node stack seen)
+                       (cond (eqb (word / 2 ^ 25) 11)
+                         (let count = 2 ^ 26 - word % 2 ^ 26 in
+                           leb (4 * count) pc_off
+-                          && go f (pc_off - 4 * count) kr world node stack seen)
++                          && go (suc g) (pc_off - 4 * count) kr world node stack seen)
+                         (cond (eqb (bit_and word 0x9f000000) 0x10000000)
+                           (let dest = word % 32 in
+                             let disp = 4 * (word / 32 % 2 ^ 19) + word / 2 ^ 29 % 4 in
+                             Fr.allowed_dest dest
+                             && ltb disp (2 ^ 20)
+                             && ltb (pc_off + disp) limit
+-                            && go f (pc_off + 4) (k_set kr dest (k_addr (pc_off + disp))) world node
++                            && go (suc g) (pc_off + 4) (k_set kr dest (k_addr (pc_off + disp))) world node
+                                 stack seen)
+                           (elim (k_ext_op (word / 1024)) [
+                             | some _ ↦ elim (step_k_ext word kr) [
+                               | some (dest, kv) ↦
+                                   Fr.allowed_dest dest
+-                                  && go f (pc_off + 4) (k_set kr dest kv) world node stack seen
++                                  && go (suc g) (pc_off + 4) (k_set kr dest kv) world node stack seen
+                               | none ↦ false
+                             ]
+                             | none ↦
+@@ -1991,7 +2005,7 @@
+                                                 | some (skip, code) ↦
+                                                     leb (pc_off + 8) limit
+                                                     && ltb (pc_off + 8 + 4 * skip) limit
+-                                                    && go f
++                                                    && go (suc g)
+                                                         (pc_off
+                                                           + 8
+                                                           + 4
+@@ -2007,7 +2021,7 @@
+                                   (elim (step_k_arith (leb (2 ^ 31) word) word kr limit) [
+                                     | some (dest, kv) ↦
+                                         Fr.allowed_dest dest
+-                                        && go f (pc_off + 4) (k_set kr dest kv) world node stack
++                                        && go (suc g) (pc_off + 4) (k_set kr dest kv) world node stack
+                                             seen
+                                     | none ↦ false
+                                   ])
+@@ -2226,7 +2240,83 @@
+               (MainDone initial)
+               seen state
+       go zero _ _ _ _ _ _ _ _ _ _ _ _ _ _ never = absurd (false≢true never)
+-      go (suc f) abs_off kr state world node stack seen inv pc_eq ag awake tr_eq no_ref mk_end
++      go (suc zero) abs_off kr state world node stack seen inv pc_eq ag awake tr_eq no_ref mk_end
++            checked =
++          let ok_pc : eqb (abs_off % 4) 0 && leb (abs_off + 4) limit ≡ true =
++            grind_qf only checked in
++          let aligned : abs_off % 4 ≡ 0 = grind_qf only ok_pc in
++          let fit4 : abs_off + 4 ≤ limit = grind_qf only ok_pc in
++          let pc_sub : state.pc - base ≡ abs_off = omega only pc_eq in
++          let chk1 = rw ok_pc at checked in
++          let Goal : Type 0 =
++            Fr.Runs (MO.byte_at file) base (darwin_ext file base bindings) (MainDone initial) seen
++              state in
++          elim (eqb abs_off epi_abs) as (λ at_epi. eqb abs_off epi_abs ≡ at_epi → Goal) [
++            | true ↦ λ heq.
++                let chk = rw heq at chk1 in
++                let peq : abs_off ≡ epi_abs = grind_qf only heq in
++                elim (k_get_const kr 0) as (λ r0. k_get_const kr 0 ≡ r0 → Goal) [
++                  | none ↦ λ hr0. absurd (false≢true (rw hr0 at chk))
++                  | some raw ↦ λ hr0.
++                      let chk' = rw hr0 at chk in
++                      let status = raw % 2 ^ 32 in
++                      let fits256 : status < 256 = grind_qf only chk' in
++                      let fits_b : ltb status 256 ≡ true = grind_qf only fits256 in
++                      let chk_mr = rw fits_b at chk' in
++                      elim (Dar.run_until_call main_program world node stack)
++                          as (λ mr. Dar.run_until_call main_program world node stack ≡ mr → Goal) [
++                            | some (Dar.mir_done (int u8 (pos k)) end_w) ↦ λ hmr.
++                                let chk'' = rw hmr at chk_mr in
++                                let k_eq : k ≡ status = grind_qf only chk'' in
++                                let end_tr : end_w.trace ≡ seen =
++                                  same_events_eq end_w.trace seen (grind_qf only chk'') in
++                                let w0_eq : A64.regs state 0 ≡ raw =
++                                  k_get_const_ok base kr (A64.regs state) 0 raw omega ag hr0 in
++                                let steps =
++                                  Dar.sound_until_call main_program (int u8 (pos status)) seen world
++                                    node stack (Dar.mir_done (int u8 (pos k)) end_w) awake target
++                                    hmr (ap (λ x. int u8 (pos x)) k_eq, end_tr) in
++                                let xs : ℕ → ℕ =
++                                  λ i. cond (leb 19 i && leb i 30) (initial.x i) (state.x i) in
++                                let restored =
++                                  Fr.restore_frame initial state ready inv.sp_eq inv.saved in
++                                let ret_ok : eqb (xs 30 % 4) 0 && ltb (xs 30) (2 ^ 64) ≡ true =
++                                  grind_qf only (ready.returns, ready.callees 30 omega omega) in
++                                let sp_back : state.sp + 96 ≡ initial.sp =
++                                  omega only (inv.sp_eq, ready.room) in
++                                let last = record state {
++                                  pc = initial.x 30;
++                                  sp = initial.sp;
++                                  x = xs;
++                                } in
++                                let ok_l : leb base state.pc && eqb (state.pc % 4) 0 ≡ true =
++                                  grind_qf only (page, pc_eq, aligned) in
++                                let left_ok : Fr.leave_frame (MO.byte_at file) base state
++                                    ≡ some last =
++                                  rw (ok_l, pc_sub, peq, epi_ok, restored, ret_ok, sp_back) refl in
++                                let res32 : last.x 0 % 2 ^ 32 ≡ status =
++                                  sym (Wd.mod64_mod32 (state.x 0)) ∙ ap (λ t. t % 2 ^ 32) w0_eq in
++                                Fr.finishes seen state last left_ok (record {
++                                  status = status;
++                                  fits = fits256;
++                                  result = res32;
++                                  pc = refl;
++                                  sp = refl;
++                                  kept = λ i lo hi. grind_qf only (lo, hi);
++                                  permitted = mk_end status seen steps;
++                                  no_refusals = no_ref;
++                                })
++                            | _ ↦ λ hmr. absurd (false≢true (rw hmr at chk_mr))
++                          ]
++                        refl
++                ]
++                  refl
++            | false ↦ λ hne_epi.
++                let chk = rw hne_epi at chk1 in
++                absurd (false≢true chk)
++          ]
++            refl
++      go (suc (suc g)) abs_off kr state world node stack seen inv pc_eq ag awake tr_eq no_ref mk_end
+             checked =
+           let ok_pc : eqb (abs_off % 4) 0 && leb (abs_off + 4) limit ≡ true =
+             grind_qf only checked in
+@@ -2616,7 +2706,7 @@
+                                                                                     destination file
+                                                                                     main_program
+                                                                                     limit epi_abs
+-                                                                                    bindings f
++                                                                                    bindings (suc g)
+                                                                                     (abs_off + 4)
+                                                                                     (k_after_call kr
+                                                                                     (k_const rv'))
+@@ -2677,7 +2767,7 @@
+                                                                                     spawned) in
+                                                                                     rw (ev_eq,
+                                                                                     bs_eq, w0_m)
+-                                                                                    (go f
++                                                                                    (go (suc g)
+                                                                                     (abs_off + 4)
+                                                                                     (k_after_call kr
+                                                                                     (k_const
+@@ -2836,7 +2926,7 @@
+                                                                     } in
+                                                                     check_main_loop destination file
+                                                                     main_program limit epi_abs
+-                                                                    bindings f (abs_off + 4)
++                                                                    bindings (suc g) (abs_off + 4)
+                                                                     (k_after_call kr k_unknown) nw'
+                                                                     (next (Dar.reply_value idx')) st
+                                                                     (seen
+@@ -2865,7 +2955,7 @@
+                                                                     (Dar.reply_value idx)
+                                                                     ∙ no_ref mapped spawned) in
+                                                                     rw (ev_eq, w0_m)
+-                                                                    (go f (abs_off + 4)
++                                                                    (go (suc g) (abs_off + 4)
+                                                                     (k_after_call kr k_unknown)
+                                                                     (record back {
+                                                                     pc = state.pc + 4;
+@@ -2943,7 +3033,7 @@
+                                                             } in
+                                                           Fr.jumps_forward seen state count
+                                                             (omega only (pc_eq, bound, clt)) ia
+-                                                            (go f (abs_off + 4 * count) kr middle
++                                                            (go (suc g) (abs_off + 4 * count) kr middle
+                                                             world node stack seen inv'
+                                                             (omega only pc_eq) ag awake tr_eq no_ref
+                                                             mk_end (grind_qf only chk4))
+@@ -2984,7 +3074,7 @@
+                                                                 } in
+                                                                 Fr.jumps_back seen state count
+                                                                 (omega only (pc_eq, cle)) ia
+-                                                                (go f (abs_off - 4 * count) kr
++                                                                (go (suc g) (abs_off - 4 * count) kr
+                                                                 middle world node stack seen inv'
+                                                                 (omega only (pc_eq, cle)) ag awake
+                                                                 tr_eq no_ref mk_end
+@@ -3054,7 +3144,7 @@
+                                                                     (lt31, pc_eq, bound, plt) in
+                                                                     Fr.adrs seen state dest disp dok
+                                                                     ia
+-                                                                    (go f (abs_off + 4)
++                                                                    (go (suc g) (abs_off + 4)
+                                                                     (k_set kr dest
+                                                                     (k_addr (abs_off + disp)))
+                                                                     middle world node stack seen
+@@ -3081,7 +3171,7 @@
+                                                                             && check_main_loop
+                                                                             destination file
+                                                                             main_program limit
+-                                                                            epi_abs bindings f
++                                                                            epi_abs bindings (suc g)
+                                                                             (abs_off + 4)
+                                                                             (k_set kr dest kv) world
+                                                                             node stack seen
+@@ -3120,7 +3210,7 @@
+                                                                                     destination file
+                                                                                     main_program
+                                                                                     limit epi_abs
+-                                                                                    bindings f
++                                                                                    bindings (suc g)
+                                                                                     (abs_off
+                                                                                     + 8
+                                                                                     + 4
+@@ -3144,7 +3234,7 @@
+                                                                             && check_main_loop
+                                                                             destination file
+                                                                             main_program limit
+-                                                                            epi_abs bindings f
++                                                                            epi_abs bindings (suc g)
+                                                                             (abs_off + 4)
+                                                                             (k_set kr dest kv) world
+                                                                             node stack seen
+@@ -3206,7 +3296,7 @@
+                                                                             grind_qf only lt31 in
+                                                                             Fr.writes seen state
+                                                                             wide dest fn dok ia
+-                                                                            (go f (abs_off + 4)
++                                                                            (go (suc g) (abs_off + 4)
+                                                                             (k_set kr dest kv)
+                                                                             middle world node stack
+                                                                             seen inv'
+@@ -3480,7 +3570,7 @@
+                                                                                         bound,
+                                                                                         fit8))
+                                                                                         j_eq
+-                                                                                        (go f
++                                                                                        (go (suc g)
+                                                                                         (abs_off
+                                                                                         + 8
+                                                                                         + 4
+@@ -3572,7 +3662,7 @@
+                                                                                 lt31 in
+                                                                                 Fr.writes seen state
+                                                                                 wide dest fn dok ia
+-                                                                                (go f (abs_off + 4)
++                                                                                (go (suc g) (abs_off + 4)
+                                                                                 (k_set kr dest kv)
+                                                                                 middle world node
+                                                                                 stack seen inv'

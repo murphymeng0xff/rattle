@@ -1,0 +1,4 @@
+fn main() -> u8 {
+    let first = unsafe { core::darwin::close(1) };
+    if first == 0 { 0 } else { 1 }
+}

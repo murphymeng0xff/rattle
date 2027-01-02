@@ -1,0 +1,199 @@
+--- a/rattle/bootstrap/apple/src/Lib.antt
++++ b/rattle/bootstrap/apple/src/Lib.antt
+@@ -1856,6 +1856,62 @@
+                     refl heq
+             ]
+       refl eq
++
++abbrev close_fn : (ℕ → ℕ) → ℕ
++close_fn x = A64.sxt_val 32 64 (x 0)
++
++abbrev close_val : ℕ → KVal
++close_val idx = k_const (cond (eqb idx 0) (2 ^ 64 - 1) 0)
++
++close_decode : A64.decode 0x93407c14 ≡ some (A64.Instruction.write true 20 close_fn)
++close_decode = refl
++
++close_agree : (base : ℕ) (kr : KRegs) (s : A64.State) (idx : ℕ)
++    → KAgree base kr (A64.regs s)
++    → s.x 0 % 2 ^ 32 ≡ cond (eqb idx 0) (2 ^ 32 - 1) 0
++    → KAgree base (k_set kr 20 (close_val idx))
++        (A64.regs (A64.execute s (A64.Instruction.write true 20 close_fn)))
++close_agree base kr s idx ag low =
++    let v = A64.view true (A64.regs s) 0 in
++    let lo : v % 2 ^ 32 ≡ cond (eqb idx 0) (2 ^ 32 - 1) 0 = omega only low in
++    let ok : KOk base (close_val idx) (λ _. A64.sxt_val 32 64 v % 2 ^ 64) 20 =
++      (grind_qf only lo, rw lo (grind_qf only lo)) in
++    let same : A64.regs (A64.execute s (A64.Instruction.write true 20 close_fn))
++        ≡ A64.changed true (A64.regs s) 20 (A64.sxt_val 32 64 v) =
++      fun_ext λ i. grind_qf only lo in
++    rw same (k_set_agree base kr (A64.regs s) true 20 (close_val idx)
++      (A64.sxt_val 32 64 v) omega ag ok)
++
++-- Only the immediate SXTW X20,W0 may use the low-word close reply.
++abbrev close_hit : MO.File → ℕ → ℕ → ℕ → Bool
++close_hit file off limit epi =
++    eqb (off % 4) 0 && leb (off + 4) limit && not (eqb off epi) && Fr.allowed_dest 20
++    && elim (A64.fetch_word (MO.byte_at file) off) [
++      | some w ↦ eqb w 0x93407c14
++      | none ↦ false
++    ]
++
++close_at : (file : MO.File) (base off limit epi : ℕ) (s : A64.State)
++    → base % 4096 ≡ 0 → base + limit ≤ 2 ^ 64 → s.pc ≡ base + off
++    → close_hit file off limit epi ≡ true
++    → A64.instruction_at (MO.byte_at file) base s ≡ some (A64.Instruction.write true 20 close_fn)
++close_at file base off limit epi s page bound pc hit =
++    let aligned : off % 4 ≡ 0 = grind_qf only hit in
++    let fit : off + 4 ≤ limit = grind_qf only hit in
++    let fetch : A64.fetch_word (MO.byte_at file) off ≡ some 0x93407c14 =
++      elim (A64.fetch_word (MO.byte_at file) off)
++        as (λ fw. A64.fetch_word (MO.byte_at file) off ≡ fw → fw ≡ some 0x93407c14) [
++          | none ↦ λ h. absurd (grind_qf only (rw h at hit))
++          | some w ↦ λ h. grind_qf only (rw h at hit)
++        ] refl in
++    let (bs, read_bs, word_eq) = RattleLanguage.Proofs.Options.bind_found
++      (traverse (MO.byte_at file) (count_from off 4)) A64.read_word fetch in
++    let sub : s.pc - base ≡ off = omega only pc in
++    let dec : A64.decode_bytes bs ≡ some (A64.Instruction.write true 20 close_fn) =
++      rw word_eq close_decode in
++    A64.at_pc (MO.byte_at file) base s (omega only pc) (omega only (page, pc, aligned))
++      (omega only (pc, fit, bound))
++      (subst (λ i. traverse (MO.byte_at file) (count_from i 4) ≡ some bs) (sym sub) read_bs) dec
+-
++
+ -- Concrete/loop multi-call checker matching framed Arm64 code against MIR.
+ abbrev pub check_main_loop : (destination : MO.Destination) (file : MO.File)
+@@ -1956,9 +2012,13 @@
+                                 let next_w = record mw {
+                                   trace = Dar.exchange mw.trace req (Dar.reply_value idx);
+                                 } in
+-                                go (suc g) (pc_off + 4) (k_after_call kr k_unknown) next_w
+-                                  (next (Dar.reply_value idx)) st
+-                                  (seen ++ Dar.exchange [] req (Dar.reply_value idx)))
++                                cond (close_hit file (pc_off + 4) limit epilogue_off)
++                                  (go g (pc_off + 4 + 4) (k_set (k_after_call kr k_unknown) 20 (close_val idx)) next_w
++                                    (next (Dar.reply_value idx)) st
++                                    (seen ++ Dar.exchange [] req (Dar.reply_value idx)))
++                                  (go (suc g) (pc_off + 4) (k_after_call kr k_unknown) next_w
++                                    (next (Dar.reply_value idx)) st
++                                    (seen ++ Dar.exchange [] req (Dar.reply_value idx))))
+                               false
+                         | _ ↦ false
+                       ]
+@@ -2924,14 +2984,18 @@
+                                                                     Dar.exchange mw.trace req'
+                                                                     (Dar.reply_value idx');
+                                                                     } in
+-                                                                    check_main_loop destination file
+-                                                                    main_program limit epi_abs
+-                                                                    bindings (suc g) (abs_off + 4)
+-                                                                    (k_after_call kr k_unknown) nw'
+-                                                                    (next (Dar.reply_value idx')) st
+-                                                                    (seen
+-                                                                    ++ Dar.exchange [] req'
+-                                                                    (Dar.reply_value idx')))
++                                                                    cond (close_hit file (abs_off + 4) limit epi_abs)
++                                                                      (check_main_loop destination file main_program limit epi_abs bindings
++                                                                        g (abs_off + 4 + 4) (k_set (k_after_call kr k_unknown) 20 (close_val idx'))
++                                                                        nw' (next (Dar.reply_value idx')) st (seen ++ Dar.exchange [] req' (Dar.reply_value idx')))
++                                                                      (check_main_loop destination file
++                                                                      main_program limit epi_abs
++                                                                      bindings (suc g) (abs_off + 4)
++                                                                      (k_after_call kr k_unknown) nw'
++                                                                      (next (Dar.reply_value idx')) st
++                                                                      (seen
++                                                                      ++ Dar.exchange [] req'
++                                                                      (Dar.reply_value idx'))))
+                                                                     chk7 idx idx_lt in
+                                                                     let inv' =
+                                                                     Fr.reply_inv initial state base
+@@ -2954,35 +3018,59 @@
+                                                                     spawned seen req
+                                                                     (Dar.reply_value idx)
+                                                                     ∙ no_ref mapped spawned) in
+-                                                                    rw (ev_eq, w0_m)
+-                                                                    (go (suc g) (abs_off + 4)
+-                                                                    (k_after_call kr k_unknown)
+-                                                                    (record back {
+-                                                                    pc = state.pc + 4;
+-                                                                    })
+-                                                                    next_w
+-                                                                    (next (Dar.reply_value idx)) st
+-                                                                    next_seen inv'
+-                                                                    (omega only pc_eq)
+-                                                                    (rw r_eq (
+-                                                                    k_after_call_agree base kr
+-                                                                    (A64.regs state) back k_unknown
+-                                                                    ag tt))
+-                                                                    mw_awake next_tr no_ref'
+-                                                                    (λ status tr rest.
+-                                                                    mk_end status tr (
+-                                                                    Dar.sound_until_call
+-                                                                    main_program
+-                                                                    (int u8 (pos status)) tr world
+-                                                                    node stack _ awake target hmr
+-                                                                    (mfd_fit,
+-                                                                    Dar.step_close main_program
+-                                                                    (int u8 (pos status)) tr mw mfd
+-                                                                    idx (λ a. tree_of (next a))
+-                                                                    (callers_of st) mw_awake target
+-                                                                    off_c mfd_fit idx_lt
+-                                                                    (rw fd_m rest))))
+-                                                                    sub_ok)
++                                                                    let after = record back { pc = state.pc + 4; } in
++                                                                    let post_ag : KAgree base (k_after_call kr k_unknown) (A64.regs after) =
++                                                                      rw r_eq (k_after_call_agree base kr (A64.regs state) back k_unknown ag tt) in
++                                                                    let Post : Type 0 = Fr.Runs (MO.byte_at file) base (darwin_ext file base bindings)
++                                                                      (MainDone initial) next_seen after in
++                                                                    rw (ev_eq, w0_m) (
++                                                                      elim (close_hit file (abs_off + 4) limit epi_abs)
++                                                                        as (λ hit. close_hit file (abs_off + 4) limit epi_abs ≡ hit → Post) [
++                                                                          | true ↦ λ yes_ext.
++                                                                              let ia = close_at file base (abs_off + 4) limit epi_abs after page bound
++                                                                                (omega only pc_eq) yes_ext in
++                                                                              let middle = A64.execute after (A64.Instruction.write true 20 close_fn) in
++                                                                              let mid_inv : Fr.FrameInv initial middle = record {
++                                                                                sp_eq = inv'.sp_eq; saved = inv'.saved;
++                                                                              } in
++                                                                              Fr.writes next_seen after true 20 close_fn refl ia (
++                                                                                go g (abs_off + 4 + 4) (k_set (k_after_call kr k_unknown) 20 (close_val idx))
++                                                                                  middle next_w (next (Dar.reply_value idx)) st next_seen mid_inv
++                                                                                  (omega only pc_eq) (close_agree base (k_after_call kr k_unknown) after idx post_ag ret_eq)
++                                                                                  mw_awake next_tr no_ref'
++                                                                                  (λ status tr rest.
++                                                                                  mk_end status tr (
++                                                                                  Dar.sound_until_call
++                                                                                  main_program
++                                                                                  (int u8 (pos status)) tr world
++                                                                                  node stack _ awake target hmr
++                                                                                  (mfd_fit,
++                                                                                  Dar.step_close main_program
++                                                                                  (int u8 (pos status)) tr mw mfd
++                                                                                  idx (λ a. tree_of (next a))
++                                                                                  (callers_of st) mw_awake target
++                                                                                  off_c mfd_fit idx_lt
++                                                                                  (rw fd_m rest))))
++                                                                                  (rw yes_ext at sub_ok))
++                                                                          | false ↦ λ no_ext.
++                                                                              go (suc g) (abs_off + 4) (k_after_call kr k_unknown) after next_w
++                                                                                (next (Dar.reply_value idx)) st next_seen inv' (omega only pc_eq) post_ag
++                                                                                mw_awake next_tr no_ref'
++                                                                                (λ status tr rest.
++                                                                                mk_end status tr (
++                                                                                Dar.sound_until_call
++                                                                                main_program
++                                                                                (int u8 (pos status)) tr world
++                                                                                node stack _ awake target hmr
++                                                                                (mfd_fit,
++                                                                                Dar.step_close main_program
++                                                                                (int u8 (pos status)) tr mw mfd
++                                                                                idx (λ a. tree_of (next a))
++                                                                                (callers_of st) mw_awake target
++                                                                                off_c mfd_fit idx_lt
++                                                                                (rw fd_m rest))))
++                                                                                (rw no_ext at sub_ok)
++                                                                        ] refl)
+                                                                   | _ ↦ λ hmr. absurd (false≢true
+                                                                     (rw hmr at chk5))
+                                                                 ]
